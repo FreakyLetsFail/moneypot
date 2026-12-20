@@ -1,4 +1,4 @@
-"""Outbound-only Moneypot forwarder. Treat both log files as hostile input."""
+"""Outbound-only Moneypot forwarder. Treat all log files as hostile input."""
 
 import json
 import logging
@@ -100,7 +100,10 @@ BATCH = 200
 HEARTBEAT = 30
 
 
-SOURCES = ("cowrie", "opencanary")
+DECOYS = ("cowrie", "opencanary")
+IMPORTS = ("windows", "zeek", "suricata")
+SOURCES = DECOYS + IMPORTS
+WINDOWS = {4625: "ad-login", 4740: "ad-lockout", 4771: "ad-kerberos"}
 INVALID = (ValueError, KeyError, TypeError, RecursionError, OverflowError)
 
 
@@ -120,13 +123,99 @@ def _unique(pairs):
     return record
 
 
-def _parse(honeypot, line):
+def parse_domains(raw):
+    """Only operator-configured exact names, no implicit suffix matches."""
+    names = raw.split(",")
+    if len(names) > 128:
+        raise ValueError("MP_CANARY_DOMAINS")
+    allowed = set()
+    for name in names:
+        name = name.strip().removesuffix(".")
+        if (
+            not name.isascii()
+            or len(name) > 253
+            or "." not in name
+            or not all(
+                re.fullmatch(r"[a-zA-Z0-9_-]{1,63}", part) for part in name.split(".")
+            )
+        ):
+            raise ValueError("MP_CANARY_DOMAINS")
+        allowed.add(name.lower())
+    return frozenset(allowed)
+
+
+def configured_logs():
+    logs = {
+        "cowrie": os.getenv("COWRIE_LOG", "/logs/cowrie/cowrie.json"),
+        "opencanary": os.getenv("OPENCANARY_LOG", "/logs/opencanary/opencanary.log"),
+    }
+    for source in IMPORTS:
+        if path := os.getenv(f"{source.upper()}_LOG"):
+            logs[source] = path
+    domains = (
+        parse_domains(os.getenv("MP_CANARY_DOMAINS", ""))
+        if "zeek" in logs
+        else frozenset()
+    )
+    return logs, domains
+
+
+def _object(value):
+    if not isinstance(value, dict):
+        raise TypeError("object")
+    return value
+
+
+def _windows(record):
+    # Accept flattened exports, Event/System JSON and Winlogbeat's winlog object.
+    # No account, host, or user information leaves this function.
+    event = _object(record.get("Event", record))
+    winlog = _object(event.get("winlog", {}))
+    system = _object(event.get("System", event))
+    channel = system.get("Channel", winlog.get("channel"))
+    provider = system.get("Provider", winlog.get("provider_name"))
+    if isinstance(provider, dict):
+        provider = provider.get("Name") or provider.get("@Name")
+    if channel not in (None, "Security") or provider not in (
+        None,
+        "Microsoft-Windows-Security-Auditing",
+    ):
+        return None
+    code = system.get("EventID", system.get("Id", winlog.get("event_id")))
+    if isinstance(code, dict):
+        code = code.get("#text", code.get("Value"))
+    service = WINDOWS.get(_number(code))
+    if not service:
+        return None
+    fields = _object(event.get("EventData", winlog.get("event_data", event)))
+    source = fields.get("IpAddress") or event.get("IpAddress")
+    if not source and isinstance(fields.get("Data"), list):
+        for item in fields["Data"]:
+            entry = _object(item)
+            if entry.get("Name", entry.get("@Name")) == "IpAddress":
+                source = entry.get("Value", entry.get("#text"))
+                break
+    if source in (None, "", "-"):
+        source = _object(event.get("source", {})).get("ip") or event.get("source.ip")
+    if source in (None, "", "-"):
+        # 4740 often contains only CallerComputerName. Never resolve hostnames
+        # or invent a client address when the export lacks IP enrichment.
+        return None
+    stamp = (
+        system.get("TimeCreated") or event.get("@timestamp") or event.get("timestamp")
+    )
+    if isinstance(stamp, dict):
+        stamp = stamp.get("SystemTime") or stamp.get("@SystemTime")
+    # IpPort is the client's ephemeral port, not a destination.
+    return service, 0, source, stamp
+
+
+def _parse(honeypot, line, canary_domains=frozenset()):
     """Raise for broken lines, return None for valid operational noise."""
     if len(line) > MAX_LINE:
         raise ValueError("line")
-    record = json.loads(line.decode("utf-8"), object_pairs_hook=_unique)
-    if not isinstance(record, dict):
-        raise TypeError("object")
+    record = _object(json.loads(line.decode("utf-8-sig"), object_pairs_hook=_unique))
+    kind = "alert"
     if honeypot == "cowrie":
         code = record["eventid"]
         if not re.fullmatch(r"cowrie\.[a-z0-9_.-]{1,100}", code):
@@ -166,10 +255,41 @@ def _parse(honeypot, line):
         port = _number(record["dst_port"])
         source = record["src_host"]
         stamp = record.get("utc_time") or record["local_time"]
+    elif honeypot == "windows":
+        metadata = _windows(record)
+        if metadata is None:
+            return None
+        service, port, source, stamp = metadata
+    elif honeypot == "zeek":
+        if not canary_domains:
+            raise ValueError("MP_CANARY_DOMAINS")
+        query = record.get("query")
+        if query is None and "ts" in record and "id.orig_h" in record:
+            return None
+        if not isinstance(query, str):
+            raise TypeError("query")
+        if not query.isascii() or query.lower().removesuffix(".") not in canary_domains:
+            return None
+        service = "dns-canary"
+        port = _number(record.get("id.resp_p", 53))
+        source = record["id.orig_h"]
+        stamp = record["ts"]
+        if type(stamp) in (int, float):
+            if not 946684800 <= stamp <= time.time() + 300:
+                raise ValueError("ts")
+            stamp = datetime.fromtimestamp(stamp, UTC).isoformat()
+    elif honeypot == "suricata":
+        if record["event_type"] != "alert":
+            return None
+        service = "ids"
+        port = _number(record.get("dest_port", 0))
+        source = record["src_ip"]
+        stamp = record["timestamp"]
     else:
         raise ValueError("source")
 
-    if not isinstance(source, str) or "%" in source or not 1 <= port <= 65535:
+    minimum = 0 if honeypot in ("windows", "suricata") else 1
+    if not isinstance(source, str) or "%" in source or not minimum <= port <= 65535:
         raise ValueError("endpoint")
     address = ip_address(source)
     if address.version == 6 and address.ipv4_mapped:
@@ -191,10 +311,12 @@ def _parse(honeypot, line):
     }
 
 
-def normalize(honeypot, line):
+def normalize(honeypot, line, canary_domains=None):
     """Build new objects from allowlisted fields only, never copy nested data."""
     try:
-        return _parse(honeypot, line)
+        if honeypot == "zeek" and canary_domains is None:
+            canary_domains = parse_domains(os.getenv("MP_CANARY_DOMAINS", ""))
+        return _parse(honeypot, line, canary_domains)
     except INVALID:
         return None
 
@@ -228,7 +350,8 @@ class LogHealth:
 class Spool:
     """Only the main thread touches SQLite. Cursors advance with queue writes."""
 
-    def __init__(self, path, limit=50000):
+    def __init__(self, path, limit=50000, *, canary_domains=frozenset()):
+        self.canary_domains = canary_domains
         self.db = sqlite3.connect(path)
         self.limit = limit
         self.health = LogHealth()
@@ -250,7 +373,7 @@ class Spool:
                 unreadable = self.db.execute(
                     "SELECT 1 FROM broken WHERE source=?", (name,)
                 ).fetchone()
-                if self.verify_listener:
+                if self.verify_listener and name in DECOYS:
                     marker = Path(path).parent / ".listener-ok"
                     info = marker.lstat()
                     if (
@@ -299,7 +422,7 @@ class Spool:
                     skipping = False
                 else:
                     try:
-                        event = _parse(name, line)
+                        event = _parse(name, line, self.canary_domains)
                     except INVALID:
                         broken = True
                     else:
@@ -361,8 +484,16 @@ def origin(value, proxy=False):
     return parsed
 
 
+def _tls_context(ca_file):
+    tls = ssl.create_default_context(cafile=ca_file or None)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    return tls
+
+
 class Hive:
-    def __init__(self, url, token, proxy="", ca_file=None):
+    def __init__(
+        self, url, token, proxy="", ca_file=None, *, client_cert=None, client_key=None
+    ):
         if not re.fullmatch(r"mp_[A-Za-z0-9_-]{43}", token):
             raise ValueError("Sensor-Token")
         self.endpoint = f"https://{origin(url).netloc}/api/v1/events"
@@ -371,8 +502,12 @@ class Hive:
             "Content-Type": "application/json",
             "Accept-Encoding": "identity",
         }
-        tls = ssl.create_default_context(cafile=ca_file or None)
-        tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls = _tls_context(ca_file)
+        if bool(client_cert) != bool(client_key):
+            raise ValueError("CLIENT_CERT_FILE and CLIENT_KEY_FILE")
+        if client_cert:
+            # Empty password disables interactive prompting in a container.
+            tls.load_cert_chain(client_cert, client_key, password=b"")
         if proxy:
             parsed = origin(proxy, proxy=True)
             headers = {}
@@ -382,7 +517,11 @@ class Hive:
             # Keep proxy credentials outside the tunneled Hive request.
             address = parsed.scheme + "://" + parsed.netloc.rsplit("@", 1)[-1]
             self.http = urllib3.ProxyManager(
-                address, proxy_headers=headers, proxy_ssl_context=tls, ssl_context=tls
+                address,
+                proxy_headers=headers,
+                # The outer proxy connection must never inherit Hive credentials.
+                proxy_ssl_context=_tls_context(ca_file),
+                ssl_context=tls,
             )
         else:
             self.http = urllib3.PoolManager(ssl_context=tls)
@@ -435,12 +574,16 @@ def run():
         .read_text()
         .strip()
     )
-    hive = Hive(os.environ["HIVE_URL"], token, proxy, os.getenv("CA_FILE"))
-    spool = Spool("/var/lib/moneypot/queue.sqlite3")
-    logs = {
-        "cowrie": os.getenv("COWRIE_LOG", "/logs/cowrie/cowrie.json"),
-        "opencanary": os.getenv("OPENCANARY_LOG", "/logs/opencanary/opencanary.log"),
-    }
+    hive = Hive(
+        os.environ["HIVE_URL"],
+        token,
+        proxy,
+        os.getenv("CA_FILE"),
+        client_cert=os.getenv("CLIENT_CERT_FILE"),
+        client_key=os.getenv("CLIENT_KEY_FILE"),
+    )
+    logs, domains = configured_logs()
+    spool = Spool("/var/lib/moneypot/queue.sqlite3", canary_domains=domains)
     reported = sending = ()
     retry = 1
     next_send = next_heartbeat = 0

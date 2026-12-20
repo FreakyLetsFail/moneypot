@@ -11,21 +11,29 @@ usage() {
 sudo ./install-sensor.sh
 sudo ./install-sensor.sh --hive https://hive.example.org --token-file /secure/token
     [--proxy-file /secure/proxy] [--ca /secure/ca.pem] [--bind 127.0.0.1] [--no-start]
+    [--client-cert /secure/sensor.pem --client-key /secure/sensor.key]
+    [--windows] [--zeek --canary-domains lure.example.org,other.example.org] [--suricata]
 
 Ohne --token-file fragt das Skript interaktiv nach Token und Proxy-URL.
 Mit --token-file bedeutet ein fehlendes --proxy-file direkte Verbindung.
 Bei erneuter Installation alle Angaben wiederholen, inklusive Proxy und CA.
+Für mTLS beide PEM-Dateien angeben (privater Schlüssel ohne Passphrase).
+Optionale Importe lesen ausschließlich dedizierte JSONL-Exporte gemäß docs/honeypots.md.
 --bind setzt die lokale IPv4-Adresse für die fünf Köderports.
 Nur Loopback oder private IPv4-Adressen im isolierten internen Netz verwenden.
 HELP
 }
 
 hive='' token_file='' proxy_file='' ca='' proxy='' bind=127.0.0.1 start=yes
+windows='' zeek='' suricata='' domains='' client_cert='' client_key=''
 while (($#)); do
   case $1 in
     --help|-h) usage; exit 0 ;;
     --no-start) start=no; shift; continue ;;
-    --hive|--token-file|--proxy-file|--ca|--bind)
+    --windows) windows=1; shift; continue ;;
+    --zeek) zeek=1; shift; continue ;;
+    --suricata) suricata=1; shift; continue ;;
+    --hive|--token-file|--proxy-file|--ca|--bind|--canary-domains|--client-cert|--client-key)
       [[ -n ${2:-} ]] || die 'Wert fehlt. Siehe --help.' ;;
     *) die 'Unbekannte Option. Siehe --help.' ;;
   esac
@@ -35,9 +43,34 @@ while (($#)); do
     --proxy-file) proxy_file=$2 ;;
     --ca) ca=$2 ;;
     --bind) bind=$2 ;;
+    --canary-domains) domains=$2 ;;
+    --client-cert) client_cert=$2 ;;
+    --client-key) client_key=$2 ;;
   esac
   shift 2
 done
+
+if [[ $client_cert || $client_key ]]; then
+  [[ -f $client_cert && -r $client_cert && -f $client_key && -r $client_key ]] ||
+    die 'Für mTLS --client-cert und --client-key zusammen als lesbare Dateien angeben.'
+  command -v openssl >/dev/null || die 'Zur Prüfung des mTLS-Schlüsselpaars ist OpenSSL erforderlich.'
+fi
+
+if [[ $zeek || $domains ]]; then
+  [[ $zeek && $domains ]] || die '--zeek und --canary-domains zusammen angeben.'
+  [[ $domains =~ ^[a-zA-Z0-9_.,-]+$ && $domains != *, ]] ||
+    die 'Nur exakte DNS-Namen ohne Wildcards oder Leerzeichen angeben.'
+  IFS=, read -ra names <<<"$domains"
+  (( ${#names[@]} <= 128 )) || die 'Maximal 128 DNS-Namen angeben.'
+  domains=''
+  for name in "${names[@]}"; do
+    name=${name%.}
+    [[ ${#name} -le 253 && $name =~ ^([a-zA-Z0-9_-]{1,63}\.)+[a-zA-Z0-9_-]{1,63}$ ]] ||
+      die 'Vollständige DNS-Namen durch Kommas trennen.'
+    domains+="${domains:+,}$name"
+  done
+  domains=$(printf '%s' "$domains" | tr '[:upper:]' '[:lower:]')
+fi
 
 if [[ ! $hive ]]; then
   [[ -t 0 ]] || die 'Bitte --hive angeben.'
@@ -94,12 +127,34 @@ security=$(docker info --format '{{json .SecurityOptions}}')
 
 cfg=/etc/moneypot-sensor
 state=/var/lib/moneypot-sensor
+[[ ! -L $state && ! -L $cfg ]] || die 'Die Installationsverzeichnisse dürfen keine Links sein.'
 install -d -m 0700 "$cfg" "$state"
 exec 9>"$cfg/setup.lock"
 flock -n 9 || die 'Eine andere Sensorinstallation läuft.'
 install -d -m 0750 -o 999 -g 999 "$state/cowrie"
 install -d -m 0750 -o 10002 -g 10002 "$state/opencanary"
 install -d -m 0700 -o 10001 -g 10001 "$state/queue"
+
+# Only fixed, root-controlled export directories may reach the forwarder.
+# Mount directories rather than individual inodes so file rotation is visible.
+prepare_import() (
+  local dir="$state/imports/$1" filename="$2" entry
+  [[ ! -L $state/imports && ! -L $dir ]] || die 'Importverzeichnisse dürfen keine Links sein.'
+  install -d -m 0700 "$state/imports"
+  install -d -m 0750 -o 0 -g 10001 "$dir"
+  shopt -s nullglob dotglob
+  for entry in "$dir"/*; do
+    [[ $entry == "$dir/$filename" && -f $entry && ! -L $entry && $(stat -c %h "$entry") == 1 ]] ||
+      die "Nur die reguläre Datei $filename ist im Importverzeichnis $dir zulässig."
+  done
+  if [[ ! -e $dir/$filename ]]; then
+    printf 'Import wartet auf %s/%s (Gruppe 10001, Modus 0640).\n' "$dir" "$filename"
+  fi
+)
+if [[ $windows ]]; then prepare_import windows events.jsonl; fi
+if [[ $zeek ]]; then prepare_import zeek dns.jsonl; fi
+if [[ $suricata ]]; then prepare_import suricata eve.jsonl; fi
+
 stage=$(mktemp -d "$cfg/setup.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 install -d -m 0750 -g 10001 "$stage/secrets"
@@ -121,9 +176,28 @@ if [[ $ca ]]; then
   install -m 0440 -g 10001 -- "$ca" "$stage/secrets/ca.pem"
   ca_path=/run/secrets/ca.pem
 fi
+mtls=''
+if [[ $client_cert ]]; then
+  cert="$stage/secrets/client_cert.pem"
+  key="$stage/secrets/client_key.pem"
+  install -m 0440 -g 10001 -- "$client_cert" "$cert"
+  install -m 0440 -g 10001 -- "$client_key" "$key"
+  if grep -q 'PRIVATE KEY' "$cert" || grep -q 'ENCRYPTED' "$key" ||
+     ! grep -Eq '^-----BEGIN (RSA |EC |DSA )?PRIVATE KEY-----' "$key" ||
+     ! openssl x509 -in "$cert" -checkend 0 -noout >/dev/null 2>&1 ||
+     ! cert_pub=$(openssl x509 -in "$cert" -pubkey -noout 2>/dev/null) ||
+     ! key_pub=$(openssl pkey -in "$key" -passin pass: -pubout 2>/dev/null) ||
+     [[ ! $cert_pub || $cert_pub != "$key_pub" ]]; then
+    die 'mTLS benötigt ein gültiges PEM-Zertifikat und den passenden unverschlüsselten PEM-Schlüssel.'
+  fi
+  mtls=1
+fi
 printf 'MP_HIVE_URL=%s\nMP_BIND=%s\nMP_PROXY_FILE=%s\nMP_CA_FILE=%s\n' \
   "$hive" "$bind" "$proxy_path" "$ca_path" >"$stage/sensor.env"
+printf 'MP_MTLS=%s\nMP_IMPORT_WINDOWS=%s\nMP_IMPORT_ZEEK=%s\nMP_IMPORT_SURICATA=%s\nMP_CANARY_DOMAINS=%s\n' \
+  "$mtls" "$windows" "$zeek" "$suricata" "$domains" >>"$stage/sensor.env"
 unset MP_HIVE_URL MP_BIND MP_PROXY_FILE MP_CA_FILE
+unset MP_MTLS MP_IMPORT_WINDOWS MP_IMPORT_ZEEK MP_IMPORT_SURICATA MP_CANARY_DOMAINS
 cd -- "$(dirname -- "$0")"
 # Cowrie silently falls back to its bundled login policy if userdb.txt is missing.
 # The images run as unprivileged users and need to read these non-secret files.

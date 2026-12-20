@@ -6,6 +6,8 @@ import {
   ChartNoAxesCombined,
   ChevronRight,
   ClipboardList,
+  Settings2,
+  BookOpen,
   Database,
   LayoutDashboard,
   LogOut,
@@ -33,6 +35,8 @@ import {
 } from './common'
 import type { Snapshot, EventRow } from './types'
 import Overview from './Overview'
+import { Catalog } from './Catalog'
+import { Settings } from './Settings'
 import { Alerts } from './Alerts'
 import { EventDetails, Events, Analysis, Administration } from './pages'
 
@@ -44,6 +48,8 @@ const nav = [
   ['Alarme', Bell],
   ['Benutzer', Users],
   ['Protokoll', ClipboardList],
+  ['Honeypots', BookOpen],
+  ['Einstellungen', Settings2],
 ] as const
 const routes = [
   'overview',
@@ -53,6 +59,8 @@ const routes = [
   'alerts',
   'users',
   'audit',
+  'honeypots',
+  'settings',
 ]
 const brand = (
   <div className="brand">
@@ -170,12 +178,13 @@ function PasswordDialog({ close }: { close: () => void }) {
 function Dashboard({ session, exit }: { session: Session; exit: () => void }) {
   const user = session.user!
   const admin = user.role === 'admin'
-  const items = nav.slice(0, admin ? 7 : 5)
+  const items = admin ? [0, 1, 2, 7, 3, 4, 5, 6, 8] : [0, 1, 2, 7, 3, 4]
   function route() {
-    const i = routes.indexOf(location.hash.slice(1))
-    return i >= 0 && i < items.length ? i : 0
+    const i = routes.indexOf(location.hash.slice(1).split('?')[0])
+    return items.includes(i) ? i : 0
   }
   const [page, setPage] = useState(route)
+  const [ai, setAI] = useState(session.ai)
   const [editing, edit] = useState(false)
   const [menu, toggle] = useState(false)
   const [compact, collapse] = useState(false)
@@ -193,6 +202,7 @@ function Dashboard({ session, exit }: { session: Session; exit: () => void }) {
   useEffect(() => {
     function navigate() {
       setPage(route())
+      select(undefined)
       toggle(false)
       window.scrollTo(0, 0)
     }
@@ -270,27 +280,32 @@ function Dashboard({ session, exit }: { session: Session; exit: () => void }) {
           </button>
         </div>
         <nav>
-          {items.map(([label, Icon], i) => (
-            <div key={label}>
-              {(i === 0 || i === 3) && (
-                <div className="groupname">
-                  {i === 0 ? 'Monitoring' : 'Verwaltung'}
-                </div>
-              )}
-              <a
-                href={'#' + routes[i]}
-                aria-current={page === i ? 'page' : undefined}
-                title={label}
-                onClick={() => toggle(false)}
-              >
-                <Icon size={18} />
-                <span>{label}</span>
-                {i === 3 && data && (
-                  <small>{data.sensors.filter((s) => !s.revoked).length}</small>
+          {items.map((i) => {
+            const [label, Icon] = nav[i]
+            return (
+              <div key={label}>
+                {(i === 0 || i === 3) && (
+                  <div className="groupname">
+                    {i === 0 ? 'Monitoring' : 'Verwaltung'}
+                  </div>
                 )}
-              </a>
-            </div>
-          ))}
+                <a
+                  href={'#' + routes[i]}
+                  aria-current={page === i ? 'page' : undefined}
+                  title={label}
+                  onClick={() => toggle(false)}
+                >
+                  <Icon size={18} />
+                  <span>{label}</span>
+                  {i === 3 && data && (
+                    <small>
+                      {data.sensors.filter((s) => !s.revoked).length}
+                    </small>
+                  )}
+                </a>
+              </div>
+            )
+          })}
         </nav>
         <div className="spacer" />
         <div className="side-status">
@@ -438,7 +453,7 @@ function Dashboard({ session, exit }: { session: Session; exit: () => void }) {
                 <Analysis
                   key={data.hours + ':' + data.selected}
                   data={data}
-                  ai={session.ai}
+                  ai={ai}
                 />
               )}
               {page === 4 && (
@@ -449,7 +464,17 @@ function Dashboard({ session, exit }: { session: Session; exit: () => void }) {
                   refresh={refresh}
                 />
               )}
-              {(page === 3 || page >= 5) && (
+              {page === 7 && <Catalog />}
+              {page === 8 && admin && (
+                <Settings
+                  data={data}
+                  applied={(enabled) => {
+                    setAI(enabled)
+                    refresh()
+                  }}
+                />
+              )}
+              {[3, 5, 6].includes(page) && (
                 <Administration
                   key={page}
                   page={page}

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { api, messages, Modal, Selector, when } from './common'
 import { Button } from './components/ui/button'
+import { signalTitle, serviceLabel } from './Catalog'
 import './alerts.css'
 
 const kinds = {
@@ -85,12 +86,15 @@ function AlarmHistory({ items }: { items: Alarm[] }) {
         .includes(term)
     )
       return false
+    const passive = a.kind === 'alert' && a.service && signalTitle(a.service)
     const outage = ['offline', 'recovered', 'logs'].includes(a.kind)
     switch (filter) {
+      case 'passive':
+        return !!passive
       case 'outages':
         return outage
       case 'contacts':
-        return !outage && a.kind !== 'test'
+        return !passive && !outage && a.kind !== 'test'
       case 'failed':
         return a.deliveries.some((d) => d.status === 'failed')
       case 'test':
@@ -124,6 +128,7 @@ function AlarmHistory({ items }: { items: Alarm[] }) {
           options={[
             ['all', 'Alle Alarme'],
             ['contacts', 'Köderkontakte'],
+            ['passive', 'Passive Quellen'],
             ['outages', 'Sensorstatus'],
             ['failed', 'Versandfehler'],
             ['test', 'Testalarme'],
@@ -138,7 +143,11 @@ function AlarmHistory({ items }: { items: Alarm[] }) {
         {rows.slice(0, limit).map((a) => {
           const [title, Icon, tone] = kinds[a.kind]
           const date = new Date(a.timestamp)
-          const detail = [a.sensor, a.service?.toUpperCase(), a.source_ip]
+          const detail = [
+            a.sensor,
+            a.service && serviceLabel(a.service),
+            a.source_ip,
+          ]
             .filter(Boolean)
             .join(' · ')
           return (
@@ -147,7 +156,12 @@ function AlarmHistory({ items }: { items: Alarm[] }) {
                 <Icon size={17} />
               </div>
               <div>
-                <strong>{title}</strong>
+                <strong>
+                  {(a.kind === 'alert' &&
+                    a.service &&
+                    signalTitle(a.service)) ||
+                    title}
+                </strong>
                 <span className="alarm-id">#{a.id}</span>
                 {a.count > 1 && (
                   <span className="alarm-count">× {a.count}</span>
@@ -442,7 +456,16 @@ function ChannelStatus({
           )
         })}
       </ul>
-      <p>Der Hive verwaltet die Kanäle über die Serverkonfiguration.</p>
+      {admin ? (
+        <a
+          href="#settings?tab=integrations"
+          className="text-[13px] text-[#ffba43] hover:underline"
+        >
+          Kanäle einrichten →
+        </a>
+      ) : (
+        <p>Der Hive verwaltet die Kanäle über die Serverkonfiguration.</p>
+      )}
       {admin && (
         <Button
           disabled={!enabled || demo || busy}

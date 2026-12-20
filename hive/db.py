@@ -6,10 +6,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from argon2 import PasswordHasher
-from .internal import Policy, summarize
+
+from . import configuration
+from .internal import summarize
 
 hasher = PasswordHasher()
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS configuration(id INTEGER PRIMARY KEY CHECK(id=1),config TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(
  name TEXT PRIMARY KEY COLLATE NOCASE, password TEXT NOT NULL, role TEXT NOT NULL
 );
@@ -74,7 +77,7 @@ def initialize():
 def prune():
     with connection() as db:
         now = time.time()
-        cutoff = now - max(1, int(os.getenv("MP_RETENTION_DAYS", "30"))) * 86400
+        cutoff = now - configuration.load(db).retention * 86400
         db.execute("DELETE FROM events WHERE received<?", (cutoff,))
         db.execute("DELETE FROM audit WHERE stamp<?", (cutoff,))
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
@@ -107,10 +110,13 @@ def snapshot(db, hours, selected, demo, policy=None):
     start = now - hours * 3600
     width = hours * 75
     args = {"start": start, "end": now, "sensor": selected}
+    plan = configuration.load(db)
+    zones = {sid: z.site + " · " + z.name for z in plan.zones for sid in z.sensors}
     sensors = [
         dict(
             id=r["id"],
             name=r["name"],
+            zone=zones.get(r["id"]),
             last_seen=iso(r["last_seen"]),
             online=bool(not r["revoked"] and (r["last_seen"] or 0) > now - 120),
             revoked=bool(r["revoked"]),
@@ -161,7 +167,7 @@ def snapshot(db, hours, selected, demo, policy=None):
         ORDER BY e.source_ip, e.stamp""",
         args,
     )
-    findings = summarize(activity, policy or Policy(), iso)
+    findings = summarize(activity, policy or plan.policy(), iso)
     return dict(
         demo=demo,
         hours=hours,

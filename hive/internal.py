@@ -2,24 +2,32 @@
 
 import os
 from collections import Counter, deque
-from itertools import groupby
 from ipaddress import ip_address, ip_network
+from itertools import groupby
 
 DEFAULT_NETWORKS = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
 WINDOW_SECONDS = 600
 STRONG = {"command", "download", "alert"}
 
 
-def addresses(name, parser, default=""):
-    return tuple(
-        parser(v.strip()) for v in os.getenv(name, default).split(",") if v.strip()
-    )
+def addresses(raw, parser):
+    return tuple(parser(v.strip()) for v in raw.split(",") if v.strip())
 
 
 class Policy:
-    def __init__(self):
-        self.networks = addresses("MP_INTERNAL_CIDRS", ip_network, DEFAULT_NETWORKS)
-        self.scanners = frozenset(addresses("MP_SCANNERS", ip_address))
+    def __init__(self, networks=None, scanners=None):
+        self.networks = addresses(
+            os.getenv("MP_INTERNAL_CIDRS", DEFAULT_NETWORKS)
+            if networks is None
+            else networks,
+            ip_network,
+        )
+        self.scanners = frozenset(
+            addresses(
+                os.getenv("MP_SCANNERS", "") if scanners is None else scanners,
+                ip_address,
+            )
+        )
         if not self.networks:
             raise ValueError("MP_INTERNAL_CIDRS darf nicht leer sein.")
 

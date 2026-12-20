@@ -1,7 +1,7 @@
 import asyncio
 import hashlib
-import logging
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -9,15 +9,12 @@ import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-
 from threading import Lock
 from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
-from .internal import Policy
-from . import alerts
 from argon2.exceptions import VerificationError
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -26,14 +23,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import alerts, configuration
 from .db import (
     EVENT_SELECT,
-    rows_as_events,
     connection,
     hasher,
     initialize,
     iso,
     prune,
+    rows_as_events,
     snapshot,
 )
 
@@ -46,17 +44,17 @@ class Event(Strict):
     id: UUID
     timestamp: AwareDatetime
     source_ip: IPvAnyAddress
-    port: int = Field(strict=True, ge=1, le=65535)
+    port: int = Field(strict=True, ge=0, le=65535)
     service: str = Field(pattern=r"^[a-z0-9_-]{1,24}$")
-    honeypot: Literal["cowrie", "opencanary"]
+    honeypot: Literal["cowrie", "opencanary", "windows", "zeek", "suricata"]
     kind: Literal["connection", "login", "command", "download", "request", "alert"]
 
 
 class Batch(Strict):
     events: list[Event] = Field(max_length=200)
-    unavailable: list[Literal["cowrie", "opencanary"]] = Field(
-        default_factory=list, max_length=2
-    )
+    unavailable: list[
+        Literal["cowrie", "opencanary", "windows", "zeek", "suricata"]
+    ] = Field(default_factory=list, max_length=5)
 
 
 class Name(Strict):
@@ -119,7 +117,6 @@ def create_app(demo=False):
     # HTTP client request logs can include secret workflow URLs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     dummy = hasher.hash(secrets.token_hex())
-    policy = Policy()
     channels = alerts.Channels(demo)
     cookie = "preview" if demo else "__Host-mp"
     limits = defaultdict(deque)
@@ -156,6 +153,8 @@ def create_app(demo=False):
     @asynccontextmanager
     async def lifespan(app):
         initialize()
+        with connection() as db:
+            configuration.load(db).policy()
         prune()
         task = asyncio.create_task(janitor())
         jobs = [
@@ -269,6 +268,13 @@ def create_app(demo=False):
     def health():
         return {"ok": True}
 
+    def ai_available():
+        return bool(
+            not demo
+            and os.getenv("MP_AI_URL", "").startswith("https://")
+            and os.getenv("MP_AI_MODEL")
+        )
+
     @api.get("/api/session")
     def me(req: Request, db=Depends(db_session, scope="function")):
         try:
@@ -278,7 +284,9 @@ def create_app(demo=False):
         return dict(
             user=user,
             demo=demo,
-            ai=bool(not demo and os.getenv("MP_AI_URL") and os.getenv("MP_AI_MODEL")),
+            ai=bool(
+                user and ai_available() and "ai" not in configuration.load(db).paused
+            ),
         )
 
     @api.post("/api/login")
@@ -355,6 +363,29 @@ def create_app(demo=False):
         audit(db, name, "Passwort geändert", name)
         return session(db, response, name)
 
+    def settings_response(plan):
+        return dict(
+            plan=plan,
+            configured={**channels.enabled, "ai": ai_available()},
+            caddy=configuration.caddyfile(plan),
+        )
+
+    @api.get("/api/settings")
+    def settings(actor=Depends(admin), db=Depends(db_session, scope="function")):
+        return settings_response(configuration.load(db))
+
+    @api.put("/api/settings")
+    def update_settings(
+        plan: configuration.Configuration,
+        actor=Depends(admin),
+        db=Depends(db_session, scope="function"),
+    ):
+        throttle(("settings", actor), 30, 60)
+        changed = configuration.store(db, plan)
+        audit(db, actor, "Einstellungen geändert", changed)
+        db.commit()
+        return settings_response(plan)
+
     @api.get("/api/users")
     def users(actor=Depends(admin), db=Depends(db_session, scope="function")):
         return [
@@ -415,10 +446,13 @@ def create_app(demo=False):
 
     @api.post("/api/v1/events")
     def ingest(
-        batch: Batch, token=Depends(bearer), db=Depends(db_session, scope="function")
+        batch: Batch,
+        request: Request,
+        token=Depends(bearer),
+        db=Depends(db_session, scope="function"),
     ):
-        if demo:
-            raise HTTPException(403, "Demo ist isoliert.")
+        if demo or request.headers.get("x-moneypot-dashboard"):
+            raise HTTPException(403, "Kein Upload an diesem Zugang.")
         sensor = db.execute(
             "SELECT id,name FROM sensors WHERE digest=? AND revoked=0", (token,)
         ).fetchone()
@@ -427,7 +461,22 @@ def create_app(demo=False):
         throttle(("upload", sensor[0]), 600, 60)
         now = time.time()
         rows = []
+        passive = {
+            "windows": {"ad-login", "ad-lockout", "ad-kerberos"},
+            "zeek": {"dns-canary"},
+            "suricata": {"ids"},
+        }
+        passive_services = set().union(*passive.values())
         for e in batch.events:
+            if (
+                (e.honeypot not in passive and e.service in passive_services)
+                or (not e.port and e.honeypot not in ("windows", "suricata"))
+                or (
+                    e.honeypot in passive
+                    and (e.service not in passive[e.honeypot] or e.kind != "alert")
+                )
+            ):
+                raise HTTPException(422, "Quelle, Typ oder Port ungültig.")
             stamp = e.timestamp.timestamp()
             ip = str(getattr(e.source_ip, "ipv4_mapped", None) or e.source_ip)
             if not 946684800 <= stamp <= now + 300 or "%" in ip:
@@ -450,6 +499,7 @@ def create_app(demo=False):
             "UPDATE sensors SET last_seen=? WHERE digest=?", (now, token)
         ).rowcount:
             raise HTTPException(401, "Schlüssel widerrufen.")
+        policy = configuration.load(db).policy()
         for row in rows:
             if db.execute(
                 "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sensor,id) DO NOTHING",
@@ -476,7 +526,7 @@ def create_app(demo=False):
         user=Depends(current),
         db=Depends(db_session, scope="function"),
     ):
-        return snapshot(db, hours, sensor, demo, policy)
+        return snapshot(db, hours, sensor, demo)
 
     @api.get("/api/evidence")
     def evidence(
@@ -517,7 +567,7 @@ def create_app(demo=False):
         user=Depends(current),
         db=Depends(db_session, scope="function"),
     ):
-        if not channels.public_key:
+        if not channels.active(db)["push"]:
             raise HTTPException(409, "Web-Push ist nicht eingerichtet.")
         throttle(("push", user["name"]), 12, 60)
         if not alerts.valid_endpoint(sub.endpoint):
@@ -582,10 +632,15 @@ def create_app(demo=False):
     ):
         url = os.getenv("MP_AI_URL", "")
         model = os.getenv("MP_AI_MODEL", "")
-        if demo or not model or urlsplit(url).scheme != "https":
+        if (
+            demo
+            or not model
+            or urlsplit(url).scheme != "https"
+            or "ai" in configuration.load(db).paused
+        ):
             raise HTTPException(503, "Kein HTTPS-Modell eingerichtet.")
         throttle(("ai", user["name"]), 5, 60)
-        data = snapshot(db, window.hours, window.sensor, False, policy)
+        data = snapshot(db, window.hours, window.sensor, False)
         # No model access to free text, addresses, sensor names, or actions.
         metrics = {k: data[k] for k in ("hours", "total", "sources", "high")}
         metrics["counts"] = [i["count"] for i in data["series"]]

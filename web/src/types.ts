@@ -4,11 +4,12 @@ export type EventRow = {
   source_ip: string
   port: number
   service: string
-  honeypot: 'cowrie' | 'opencanary'
+  honeypot: 'cowrie' | 'opencanary' | 'windows' | 'zeek' | 'suricata'
   kind: 'connection' | 'login' | 'command' | 'download' | 'request' | 'alert'
   sensor: string // name
 }
 export type Sensor = {
+  zone?: string | null
   name: string
   id: string
   last_seen: string | null

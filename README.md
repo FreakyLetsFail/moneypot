@@ -18,6 +18,14 @@ Mit Python 3.13, Node.js 24 und npm im Projektordner ausführen.
 
 [Dashboard öffnen](http://127.0.0.1:8420). Die erste Ausführung installiert Abhängigkeiten und baut die Oberfläche. Die Demo erstellt eine temporäre Datenbank mit synthetischen Testadressen, simuliert neue Kontakte und meldet lokal automatisch ein Testkonto an. Sie nimmt keine Sensordaten entgegen. Externe Benachrichtigungen und KI bleiben aus. Unter **Interne Quellen** die Adresse mit drei kontaktierten Sensoren öffnen. Die Ereignisse zeigen, wann welche Köder angesprochen wurden. Mit Strg+C beenden. Nach Frontend-Änderungen `REBUILD=1 ./demo.sh` verwenden.
 
+## Zonen und Einstellungen
+
+Die [Netzwerkanleitung](docs/network.md) zeigt eine Installation mit drei Standorten, zwei DMZs und fünf Sensoren. Unter **Einstellungen** verwalten Administratoren die Zuordnung zu den Zonen, die Erkennung und die Aufbewahrung. Für die örtliche Einrichtung erzeugt der Hive passende Installationsbefehle und eine Caddy-Konfiguration. Der Assistent unter **Integrationen** erstellt eine Compose-Vorlage ohne Geheimnisse.
+
+![Zonen und Verbindungsweg eines Sensors zum zentralen Hive](docs/settings.png)
+
+Unter **Honeypots** stehen Dienste, Ports und Grenzen von Cowrie und OpenCanary. In der Ereignisliste öffnet das Info-Symbol die passende Erklärung. Zusätzlich können Sensoren vorhandene [Windows-, Zeek- und Suricata-Exporte](sensor/README.md#passive-importe) auswerten. Diese Importe sind standardmäßig aus.
+
 ## Aufbau
 
 ```mermaid
@@ -25,6 +33,7 @@ flowchart LR
   subgraph Sensor["Interner Sensor im isolierten Segment"]
     C["Cowrie · SSH, Telnet"] -->|lokales JSON| S["Forwarder + SQLite-Puffer"]
     O["OpenCanary · HTTP, MySQL, Redis"] -->|lokales JSON| S
+  L["Optionale JSONL-Exporte"] -->|nur lesend| S
   end
   S -->|optional CONNECT| P["Standortproxy"]
   P -->|HTTPS| H["Hive · FastAPI + SQLite"]
@@ -61,6 +70,7 @@ Der Hive prüft die Rechte bei jedem API-Aufruf. Alle Benutzer eines Hive sehen 
 | Sensorstatus, Ereignisse, interne Quellen und Alarme ansehen | Ja | Ja |
 | Optionale KI-Analyse starten | Ja | Ja |
 | Eigenes Passwort ändern und eigene Push-Geräte verwalten | Ja | Ja |
+| Zonen, Installation und Erkennung verwalten | – | Ja |
 | Konten anlegen und entfernen | – | Ja |
 | Sensoren anlegen und Schlüssel widerrufen | – | Ja |
 | Verwaltungsprotokoll lesen und Testalarm senden | – | Ja |
@@ -95,7 +105,7 @@ Zunächst sind alle Köder an Loopback gebunden. Auf dem Sensor mit `curl -fsSL 
 
 Sensoren in voneinander getrennten internen Segmenten platzieren. Nur die Köderports aus den beobachteten VLANs zulassen. Einen eigenen Sensor pro Standort oder Segment benennen. Eine Quell-IP muss im Hive eindeutig sein. Bei überlappenden Adressräumen getrennte Hives verwenden, da die Zusammenführung sonst verschiedene Geräte derselben IP zuordnet. NAT vor den Ködern verfälscht die Zuordnung.
 
-Die Standardauswahl umfasst private [IPv4-Netze](https://datatracker.ietf.org/doc/html/rfc1918#section-3) und [lokale IPv6-Adressen](https://datatracker.ietf.org/doc/html/rfc4193#section-3.1). Für den eigenen Standort in der lokalen Datei `.env` die tatsächlich verwendeten Bereiche eintragen. Kommagetrennte Beispiele für ein fiktives Netz folgen. Nach Änderungen `docker compose up -d` ausführen.
+Die Standardauswahl umfasst private [IPv4-Netze](https://datatracker.ietf.org/doc/html/rfc1918#section-3) und [lokale IPv6-Adressen](https://datatracker.ietf.org/doc/html/rfc4193#section-3.1). Unter **Einstellungen → Erkennung** die tatsächlich verwendeten Bereiche eintragen. Bis zum ersten Speichern dienen die Werte der lokalen `.env` als Vorgabe. Kommagetrennte Beispiele für ein fiktives Netz folgen. Nach Änderungen `docker compose up -d` ausführen.
 
 ```dotenv
 MP_INTERNAL_CIDRS=10.42.0.0/16,192.168.10.0/24,fd11:1234::/48
@@ -105,7 +115,7 @@ MP_RETENTION_DAYS=30
 
 - **Interne Quellen** zeigt bis zu 200 IPs des gewählten Zeitraums, sortiert nach Dringlichkeit und Zeitpunkt. Alle passenden Ereignisse fließen in die Auswertung ein. Für segmentübergreifende Hinweise **Alle Sensoren** wählen. Andere Adressen bleiben im Ereignisprotokoll sichtbar.
 - Pro IP gilt ein gleitendes Fenster von zehn Minuten anhand der Ereigniszeit. Zwei Sensoren, drei Anmeldeversuche oder ein einzelner Befehl, Download oder Sensoralarm ergeben jeweils einen dringenden Hinweis. Drei Dienste oder ein Anmeldeversuch werden zur Prüfung markiert. Jeder sonstige Kontakt bleibt sichtbar. Das sind anpassbare Annahmen im Code, keine sicheren Angriffsmerkmale. Die [MITRE-Beschreibung der Dienstsuche](https://attack.mitre.org/techniques/T1046/) erläutert den Hintergrund.
-- Ein Klick zeigt das jüngste Fenster der höchsten Stufe mit bis zu 100 Einzelereignissen. Gerät zum Ereigniszeitpunkt anhand von DHCP, VPN, Switch- oder Endpoint-Protokollen prüfen. Ein geplantes Inventarisierungssystem und ein kompromittierter Arbeitsplatz können ähnliche Spuren erzeugen. Das System sieht ausschließlich Zugriffe auf die Köder.
+- Ein Klick zeigt das jüngste Fenster der höchsten Stufe mit bis zu 100 Einzelereignissen. Gerät zum Ereigniszeitpunkt anhand von DHCP, VPN, Switch- oder Endpoint-Protokollen prüfen. Ein geplantes Inventarisierungssystem und ein kompromittierter Arbeitsplatz können ähnliche Spuren erzeugen. Sichtbar sind Kontakte zu den Ködern und die ausgewählten Meldungen aktivierter Logimporte.
 - `MP_SCANNERS` kennzeichnet bekannte Prüfgeräte nach Einzel-IP. Einfache Kontakte dieser Geräte bleiben nur im Ereignisprotokoll. Anmeldeversuche, Befehle, Downloads und Warnungen werden weiterhin hervorgehoben.
 
 ## Automatische Alarme
@@ -141,7 +151,7 @@ Erst **Analyse → Analyse starten** sendet Zählwerte. IP-Adressen, Benutzernam
 
 [Lokale Tests und Pull Requests](CONTRIBUTING.md) · [CI-Ergebnisse](https://github.com/FreakyLetsFail/moneypot/actions) · [Schwachstelle privat melden](https://github.com/FreakyLetsFail/moneypot/security/advisories/new)
 
-Docker- und CI-Ziele sind Linux amd64 und arm64. Vor einem größeren Rollout Last, Speichergrenzen, Schlüsselrotation, Wiederherstellung, Alarmwege und Isolierung am Standort testen. Der Pilot bietet noch kein SSO, mTLS oder Hochverfügbarkeit.
+Docker- und CI-Ziele sind Linux amd64 und arm64. Vor einem größeren Rollout Last, Speichergrenzen, Schlüsselrotation, Wiederherstellung, Alarmwege und Isolierung am Standort testen. Der Pilot bietet noch kein SSO und keine Hochverfügbarkeit.
 
 ## Lizenz
 

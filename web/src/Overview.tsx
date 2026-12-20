@@ -10,7 +10,8 @@ import {
   ShieldAlert,
   type LucideIcon,
 } from 'lucide-react'
-import { kindLabel, type Snapshot, type EventRow } from './types'
+import type { Snapshot, EventRow } from './types'
+import { SourceInfo, eventLabel, serviceLabel } from './Catalog'
 import { Findings } from './Findings'
 import './overview.css'
 
@@ -314,6 +315,7 @@ export default function Overview({ data, onEvent, onAll }: Props) {
                 <th>Port</th>
                 <th>Ereignis</th>
                 <th>Sensor</th>
+                <th>Datenquelle</th>
                 <th />
               </tr>
             </thead>
@@ -339,16 +341,19 @@ export default function Overview({ data, onEvent, onAll }: Props) {
                     </td>
                     <td>
                       <span className="ov-service">
-                        {e.service.toUpperCase()}
+                        {serviceLabel(e.service)}
                       </span>
                     </td>
-                    <td>{e.port}</td>
+                    <td>{e.port || '–'}</td>
                     <td>
                       <span className={'ov-kind ov-' + e.kind}>
-                        {kindLabel[e.kind]}
+                        {eventLabel(e)}
                       </span>
                     </td>
                     <td>{e.sensor}</td>
+                    <td>
+                      <SourceInfo id={e.honeypot} />
+                    </td>
                     <td>
                       <ChevronRight size={15} aria-hidden />
                     </td>

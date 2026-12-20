@@ -31,6 +31,11 @@ jobs:
           done
           sudo ./install-sensor.sh --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token" --proxy-file "$RUNNER_TEMP/proxy" --no-start
           sudo grep -qx MP_PROXY_FILE=/run/secrets/proxy_url /etc/moneypot-sensor/sensor.env
+          sudo docker compose --env-file /etc/moneypot-sensor/sensor.env -f sensor.compose.yaml config --format json | python3 -c '
+          import json, sys
+          svc = json.load(sys.stdin)["services"]["sensor"]
+          assert not any(v["target"].startswith("/imports/") and v["type"] == "bind" for v in svc["volumes"])
+          assert not any(svc["environment"][key] for key in ("WINDOWS_LOG", "ZEEK_LOG", "SURICATA_LOG", "CLIENT_CERT_FILE", "CLIENT_KEY_FILE"))'
           sudo ./install-sensor.sh --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token"
       - name: Verify that both images produce events during a Hive outage
         run: |
@@ -103,6 +108,51 @@ jobs:
           handler.emit(logging.LogRecord("test", 20, "", 0, json.dumps(event), (), None))
           handler.close()
           assert set(json.loads(target.read_text())) == {"logtype", "utc_time", "src_host", "dst_port"}
+          PY
+      - name: Verify optional read-only log imports and client identity
+        run: |
+          umask 077
+          setup=(sudo ./install-sensor.sh --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token")
+          for domain in '*.example.org' 'a.example.org,,b.example.org' '../example.org' 'localhost'; do
+            if "${setup[@]}" --zeek --canary-domains "$domain" --no-start; then
+              echo "Invalid DNS name accepted"
+              exit 1
+            fi
+          done
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+            -subj /CN=sensor-ci -keyout "$RUNNER_TEMP/client.key" -out "$RUNNER_TEMP/client.pem"
+          if "${setup[@]}" --client-cert "$RUNNER_TEMP/client.pem" --no-start; then exit 1; fi
+          setup+=(--client-cert "$RUNNER_TEMP/client.pem" --client-key "$RUNNER_TEMP/client.key"
+                  --windows --zeek --canary-domains Canary.example.org. --suricata)
+          "${setup[@]}" --no-start
+          imports=/var/lib/moneypot-sensor/imports
+          sudo ln -s "$RUNNER_TEMP/token" "$imports/windows/events.jsonl"
+          if "${setup[@]}" --no-start; then exit 1; fi
+          sudo unlink "$imports/windows/events.jsonl"
+          printf '%s\n' '{"EventID":4625,"IpAddress":"10.40.0.5","TimeCreated":"2025-01-03T00:00:00Z"}' > "$RUNNER_TEMP/events.jsonl"
+          printf '%s\n' '{"ts":1735862400.0,"id.orig_h":"10.40.0.5","query":"canary.example.org"}' > "$RUNNER_TEMP/dns.jsonl"
+          printf '%s\n' '{"timestamp":"2025-01-03T00:00:00Z","event_type":"alert","src_ip":"10.40.0.5","dest_port":443}' > "$RUNNER_TEMP/eve.jsonl"
+          sudo install -m 0640 -g 10001 "$RUNNER_TEMP/events.jsonl" "$imports/windows/events.jsonl"
+          sudo install -m 0640 -g 10001 "$RUNNER_TEMP/dns.jsonl" "$imports/zeek/dns.jsonl"
+          sudo install -m 0640 -g 10001 "$RUNNER_TEMP/eve.jsonl" "$imports/suricata/eve.jsonl"
+          "${setup[@]}"
+          docker inspect moneypot-sensor-sensor-1 | python3 -c '
+          import json, sys
+          mounts = [m for m in json.load(sys.stdin)[0]["Mounts"] if m["Destination"].startswith("/imports/")]
+          assert len(mounts) == 3 and all(not m["RW"] and m["Type"] == "bind" for m in mounts)'
+          docker exec -i moneypot-sensor-sensor-1 python - <<'PY'
+          import json, os, sqlite3, ssl, time
+          assert os.environ["MP_CANARY_DOMAINS"] == "canary.example.org"
+          ssl.create_default_context().load_cert_chain(os.environ["CLIENT_CERT_FILE"], os.environ["CLIENT_KEY_FILE"])
+          db = sqlite3.connect("file:/var/lib/moneypot/queue.sqlite3?mode=ro", uri=True)
+          for _ in range(20):
+              events = [json.loads(row[0]) for row in db.execute("SELECT event FROM queue")]
+              imported = {e["honeypot"] for e in events if e["source_ip"] == "10.40.0.5"}
+              if {"windows", "zeek", "suricata"} <= imported:
+                  break
+              time.sleep(1)
+          else:
+              raise SystemExit("Missing passive imports")
           PY
       - name: Inspect failures
         if: failure()

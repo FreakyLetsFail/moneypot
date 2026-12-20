@@ -8,8 +8,7 @@ from tempfile import TemporaryDirectory
 
 import uvicorn
 
-from . import alerts
-from .internal import Policy
+from . import alerts, configuration
 from .db import connection, initialize
 
 
@@ -101,8 +100,30 @@ def seed():
             ]:
                 yield event(age, source, idx, service, kind)
 
+        configuration.demo_plan(db)
+        for age, source, service, idx, port in [
+            (187, "windows", "ad-kerberos", 0, 0),
+            (233, "zeek", "dns-canary", 1, 53),
+            (310, "suricata", "ids", 3, 443),
+        ]:
+            db.execute(
+                "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    str(idx),
+                    secrets.token_hex(12),
+                    now - age,
+                    f"10.42.{10 * (idx + 1)}.61",
+                    port,
+                    service,
+                    source,
+                    "alert",
+                    None,
+                    now - age,
+                ),
+            )
         db.executemany("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)", records())
 
+        policy = configuration.load(db).policy()
         for r in db.execute(
             """SELECT e.source_ip,e.service,e.kind,e.stamp,s.name FROM events e JOIN sensors s ON e.sensor=s.id
           WHERE e.stamp>? ORDER BY stamp""",
@@ -111,7 +132,7 @@ def seed():
             alerts.contact(
                 db,
                 alerts.Channels(True),
-                Policy(),
+                policy,
                 r["name"],
                 r["source_ip"],
                 r["service"],
@@ -144,7 +165,7 @@ def tick():
             alerts.contact(
                 db,
                 alerts.Channels(True),
-                Policy(),
+                configuration.load(db).policy(),
                 r["name"],
                 r["source_ip"],
                 r["service"],

@@ -9,10 +9,11 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 import urllib3
 
-from forwarder import MAX_LINE, Hive, Spool, normalize
+from forwarder import MAX_LINE, Hive, Spool, configured_logs, normalize, parse_domains
 
 COWRIE = b'{"eventid":"cowrie.login.failed","timestamp":"2025-01-02T03:04:05Z","src_ip":"192.0.2.3","username":"SECRET","password":"SECRET"}\n'
 CANARY = b'{"logtype":3000,"utc_time":"2025-01-02 03:04:05.001","src_host":"2001:db8::1","dst_port":8080,"logdata":{"url":"SECRET"}}\n'
@@ -216,6 +217,193 @@ class Logs(unittest.TestCase):
             self.spool.tail("cowrie", self.log)
 
 
+class PassiveImports(unittest.TestCase):
+    stamp = "2025-01-03T00:00:00Z"
+    client = "10.40.0.5"
+
+    def check(self, name, data, service, port, domains=None):
+        event = normalize(name, json.dumps(data).encode(), canary_domains=domains)
+        self.assertIsNotNone(event)
+        self.assertNotIn("SECRET", json.dumps(event))
+        self.assertTrue(event.pop("id"))
+        self.assertEqual(
+            event,
+            {
+                "timestamp": self.stamp,
+                "source_ip": self.client,
+                "service": service,
+                "port": port,
+                "kind": "alert",
+                "honeypot": name,
+            },
+        )
+
+    def test_windows_raw_and_enriched_security_exports(self):
+        record = {
+            "EventID": 4625,
+            "TimeCreated": self.stamp,
+            "IpAddress": self.client,
+            "IpPort": "9876",
+            "TargetUserName": "SECRET",
+        }
+        self.check("windows", record, "ad-login", 0)
+        self.check(
+            "windows",
+            {
+                "@timestamp": self.stamp,
+                "winlog": {
+                    "event_id": "4771",
+                    "channel": "Security",
+                    "event_data": {
+                        "IpAddress": "::ffff:" + self.client,
+                        "TargetUserName": "SECRET",
+                    },
+                },
+            },
+            "ad-kerberos",
+            0,
+        )
+        self.check(
+            "windows",
+            {
+                "Event": {
+                    "System": {
+                        "EventID": "4625",
+                        "TimeCreated": {"SystemTime": self.stamp},
+                    },
+                    "EventData": {
+                        "Data": [{"Name": "IpAddress", "#text": self.client}]
+                    },
+                }
+            },
+            "ad-login",
+            0,
+        )
+        lockout = {
+            "EventID": 4740,
+            "TimeCreated": self.stamp,
+            "CallerComputerName": "SECRET",
+        }
+        self.assertIsNone(normalize("windows", json.dumps(lockout).encode()))
+        self.check(
+            "windows", {**lockout, "source": {"ip": self.client}}, "ad-lockout", 0
+        )
+        for changes in (
+            {"EventID": 4624},
+            {"IpAddress": "-"},
+            {"IpAddress": "host.internal"},
+            {"Channel": "System"},
+            {"Provider": "Unknown"},
+            {"EventData": []},
+            {"System": "x"},
+        ):
+            self.assertIsNone(
+                normalize("windows", json.dumps({**record, **changes}).encode())
+            )
+
+    def test_dns_exact_configured_names_only(self):
+        record = {
+            "ts": 1735862400.0,
+            "id.orig_h": self.client,
+            "query": "SeCrEt.EXAMPLE.ORG.",
+            "answers": ["SECRET"],
+        }
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(normalize("zeek", json.dumps(record).encode()))
+            os.environ["MP_CANARY_DOMAINS"] = (
+                "secret.example.org,_ldap._tcp.example.org."
+            )
+            self.check("zeek", record, "dns-canary", 53)
+            self.check(
+                "zeek",
+                {**record, "query": "_ldap._tcp.EXAMPLE.org", "id.resp_p": 5353},
+                "dns-canary",
+                5353,
+            )
+            for query in (
+                "example.org",
+                "foo.secret.example.org",
+                "notsecret.example.org",
+                "secret.example.org..",
+                "secret.example.org.evil.invalid",
+                "Kecret.example.org",
+                None,
+                [],
+            ):
+                self.assertIsNone(
+                    normalize("zeek", json.dumps({**record, "query": query}).encode())
+                )
+        for invalid in (
+            "",
+            "*.example.org",
+            "host",
+            "a..b",
+            "a" * 64 + ".b",
+            "a.b,",
+            "a.b," * 128 + "x.y",
+        ):
+            with self.assertRaises(ValueError):
+                parse_domains(invalid)
+
+    def test_suricata_discards_payloads_and_non_alerts(self):
+        record = {
+            "timestamp": "2025-01-03T01:00:00+0100",
+            "event_type": "alert",
+            "src_ip": self.client,
+            "src_port": 4999,
+            "dest_ip": "10.12.3.4",
+            "alert": {"signature": "SECRET"},
+            "payload": "SECRET",
+            "http": {"url": "SECRET"},
+        }
+        self.check("suricata", {**record, "dest_port": 443}, "ids", 443)
+        self.check("suricata", record, "ids", 0)
+        for changes in (
+            {"event_type": "flow"},
+            {"event_type": "dns"},
+            {"dest_port": 65536},
+            {"src_ip": "SECRET"},
+        ):
+            self.assertIsNone(
+                normalize("suricata", json.dumps({**record, **changes}).encode())
+            )
+
+    def test_enabled_sources_only_and_no_listener_marker_for_imports(self):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            tempfile.TemporaryDirectory() as temp,
+        ):
+            logs, domains = configured_logs()
+            self.assertEqual(set(logs), {"cowrie", "opencanary"})
+            self.assertFalse(domains)
+            path = Path(temp) / "dns.jsonl"
+            os.environ["ZEEK_LOG"] = str(path)
+            with self.assertRaises(ValueError):
+                configured_logs()
+            os.environ.update(
+                WINDOWS_LOG="",
+                MP_CANARY_DOMAINS="secret.example.org",
+                MP_LISTENER_HEALTH="1",
+            )
+            logs, domains = configured_logs()
+            self.assertEqual(set(logs), {"cowrie", "opencanary", "zeek"})
+            spool = Spool(Path(temp) / "queue.db", canary_domains=domains)
+            try:
+                imports = {"zeek": logs["zeek"]}
+                with self.assertLogs("sensor"):
+                    self.assertEqual(spool.poll(imports, 0), ())
+                    self.assertEqual(spool.poll(imports, 120), ("zeek",))
+                    path.write_bytes(
+                        b'{"ts":1735862400,"id.orig_h":"10.40.0.5","query":"SECRET.example.org"}\n'
+                    )
+                    self.assertEqual(spool.poll(imports, 121), ())
+                    self.assertEqual(spool.poll(imports, 300), ())
+                self.assertEqual(spool.batch()[1][0]["service"], "dns-canary")
+                self.assertNotIn(b"SECRET", (Path(temp) / "queue.db").read_bytes())
+            finally:
+                spool.db.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -229,6 +417,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(self.server.reply)
 
     def do_CONNECT(self):
+        if isinstance(self.connection, ssl.SSLSocket):
+            self.server.proxy_client_certificate = self.connection.getpeercert(
+                binary_form=True
+            )
         self.server.requests.append((self.path, self.headers))
         # Fixed test destination, never use client input for routing.
         with socket.create_connection(self.server.target, timeout=3) as upstream:
@@ -272,15 +464,18 @@ class Transport(unittest.TestCase):
             capture_output=True,
             check=True,
         )
-        cls.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        cls.tls.load_cert_chain(cls.cert, key)
+        cls.key = key
 
-    def server(self, tls=True):
+    def server(self, tls=True, verify_mode=ssl.CERT_NONE):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         if tls:
-            server.socket = self.tls.wrap_socket(server.socket, server_side=True)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(self.cert, self.key)
+            context.load_verify_locations(cafile=self.cert)
+            context.verify_mode = verify_mode
+            server.socket = context.wrap_socket(server.socket, server_side=True)
         server.requests = []
         server.code = 200
         server.reply = b'{"accepted":0}'
@@ -325,6 +520,32 @@ class Transport(unittest.TestCase):
         self.assertEqual(
             self.hive.requests[-1][2], {"events": [event], "unavailable": ["cowrie"]}
         )
+
+    def test_mutual_tls_end_to_end_and_no_proxy_client_certificate(self):
+        target = self.server(verify_mode=ssl.CERT_REQUIRED)
+        url = f"https://127.0.0.1:{target.server_port}"
+        proxy = self.server(verify_mode=ssl.CERT_OPTIONAL)
+        proxy.target = target.server_address
+        proxy_url = f"https://127.0.0.1:{proxy.server_port}"
+        for cert, key in ((self.cert, None), (None, self.key)):
+            with self.assertRaises(ValueError):
+                Hive(url, TOKEN, ca_file=self.cert, client_cert=cert, client_key=key)
+        with self.assertRaises(urllib3.exceptions.HTTPError):
+            Hive(url, TOKEN, ca_file=self.cert).post([])
+        self.assertFalse(target.requests)
+        for address in ("", proxy_url):
+            hive = Hive(
+                url,
+                TOKEN,
+                address,
+                self.cert,
+                client_cert=self.cert,
+                client_key=self.key,
+            )
+            self.assertIsNone(hive.post([]))
+        self.assertEqual(len(target.requests), 2)
+        self.assertIsNone(proxy.proxy_client_certificate)
+        self.assertNotIn("Authorization", proxy.requests[0][1])
 
     def test_connect_and_credential_separation(self):
         for scheme in ("http", "https"):

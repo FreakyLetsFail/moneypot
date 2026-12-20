@@ -46,11 +46,22 @@ services:
       SENSOR_TOKEN_FILE: /run/secrets/sensor_token
       PROXY_URL_FILE: ${MP_PROXY_FILE:-}
       CA_FILE: ${MP_CA_FILE:-}
+      CLIENT_CERT_FILE: ${MP_MTLS:+/run/secrets/client_cert.pem}
+      CLIENT_KEY_FILE: ${MP_MTLS:+/run/secrets/client_key.pem}
+      WINDOWS_LOG: ${MP_IMPORT_WINDOWS:+/imports/windows/events.jsonl}
+      ZEEK_LOG: ${MP_IMPORT_ZEEK:+/imports/zeek/dns.jsonl}
+      MP_CANARY_DOMAINS: ${MP_CANARY_DOMAINS:-}
+      SURICATA_LOG: ${MP_IMPORT_SURICATA:+/imports/suricata/eve.jsonl}
     volumes:
       - /etc/moneypot-sensor/secrets:/run/secrets:ro,Z
       - /var/lib/moneypot-sensor/queue:/var/lib/moneypot:Z
       - /var/lib/moneypot-sensor/cowrie:/logs/cowrie:ro,z
       - /var/lib/moneypot-sensor/opencanary:/logs/opencanary:ro,z
+      # Each nonempty switch prepends a fixed host path. Disabled sources
+      # resolve to empty, read-only named volumes, never a host directory.
+      - "${MP_IMPORT_WINDOWS:+/var/lib/moneypot-sensor/imports/}windows:/imports/windows:ro${MP_IMPORT_WINDOWS:+,z}"
+      - "${MP_IMPORT_ZEEK:+/var/lib/moneypot-sensor/imports/}zeek:/imports/zeek:ro${MP_IMPORT_ZEEK:+,z}"
+      - "${MP_IMPORT_SURICATA:+/var/lib/moneypot-sensor/imports/}suricata:/imports/suricata:ro${MP_IMPORT_SURICATA:+,z}"
 
   cowrie:
     <<: *decoy
@@ -110,3 +121,6 @@ networks:
 
 volumes:
   cowrie-state:
+  windows:
+  zeek:
+  suricata:

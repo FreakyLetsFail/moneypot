@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pywebpush import WebPushException, webpush
 
+from . import configuration
 from .db import connection, iso
 from .internal import STRONG
 
@@ -137,8 +138,14 @@ class Channels:
             teams=bool(self.teams), email=bool(self.mail), push=bool(self.public_key)
         )
 
+    def active(self, db):
+        if not any(self.enabled.values()):
+            return self.enabled
+        paused = configuration.load(db).paused
+        return {key: value and key not in paused for key, value in self.enabled.items()}
+
     def targets(self, db):
-        for name, enabled in self.enabled.items():
+        for name, enabled in self.active(db).items():
             if not enabled:
                 continue
             if name == "push":
@@ -310,7 +317,7 @@ def history(db, channels, user):
         items=items,
         devices=len(devices),
         device_ids=devices,
-        channels=channels.enabled,
+        channels=channels.active(db),
         public_key=channels.public_key,
     )
 
@@ -325,6 +332,8 @@ def deliver(channels, channel):
             (channel, now),
         ).fetchone()
         if not target:
+            return
+        if channel in configuration.load(db).paused:
             return
         device_id = target[0]
         rows = db.execute(

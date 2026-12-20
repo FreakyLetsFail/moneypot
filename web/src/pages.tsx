@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import {
+  ListFilter,
+  ArrowRight,
+  ChevronRight,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { Button } from './components/ui/button'
 import {
   api,
   Modal,
   Token,
   Table,
+  Selector,
   NameInput,
   PasswordInput,
   when,
@@ -13,6 +20,13 @@ import {
   messages,
   type User,
 } from './common'
+import {
+  SourceInfo,
+  sourceOptions,
+  eventLabel,
+  serviceLabel,
+  eventSource,
+} from './Catalog'
 import { kindLabel, type Snapshot, type EventRow } from './types'
 
 export function EventDetails({
@@ -28,9 +42,12 @@ export function EventDetails({
         {Object.entries({
           'Quell-IP': e.source_ip,
           Zeitpunkt: when(e.timestamp),
-          Dienst: e.service.toUpperCase() + ' · ' + e.port,
-          Ereignis: kindLabel[e.kind],
-          Honeypot: e.honeypot === 'cowrie' ? 'Cowrie' : 'OpenCanary',
+          Dienst: serviceLabel(e.service),
+          Zielport: e.port || '–',
+          Ereignis: eventLabel(e),
+          [eventSource(e.honeypot)?.ports ? 'Honeypot' : 'Datenquelle']: (
+            <SourceInfo id={e.honeypot} />
+          ),
           Sensor: e.sensor,
         }).map(([k, v]) => (
           <div key={k}>
@@ -43,6 +60,11 @@ export function EventDetails({
   )
 }
 
+function sourceFromHash() {
+  const source = new URLSearchParams(location.hash.split('?')[1]).get('source')
+  return source && eventSource(source) ? source : ''
+}
+
 export function Events({
   data,
   select,
@@ -52,26 +74,58 @@ export function Events({
 }) {
   const [query, search] = useState('')
   const [limit, more] = useState(40)
-  const filtered = data.events.filter((e) =>
-    [e.source_ip, e.port, e.service, e.sensor, kindLabel[e.kind], e.honeypot]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const [source, setSource] = useState(sourceFromHash)
+  useEffect(() => {
+    function sync() {
+      setSource(sourceFromHash())
+      more(40)
+    }
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+  const filtered = data.events.filter(
+    (e) =>
+      (!source || source === e.honeypot) &&
+      [
+        e.source_ip,
+        e.port || '',
+        e.service,
+        serviceLabel(e.service),
+        e.sensor,
+        kindLabel[e.kind],
+        eventLabel(e),
+        e.honeypot,
+        eventSource(e.honeypot)?.name,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   )
   return (
-    <section className="box stack">
+    <section className="box stack events-page">
       <div className="between">
-        <input
-          type="search"
-          value={query}
-          className="search"
-          placeholder="IP, Sensor, Dienst oder Port"
-          aria-label="Ereignisse suchen"
-          onChange={(e) => {
-            search(e.target.value)
-            more(40)
-          }}
-        />
+        <div className="event-filters">
+          <input
+            type="search"
+            value={query}
+            className="search"
+            placeholder="IP, Sensor, Dienst oder Port"
+            aria-label="Ereignisse suchen"
+            onChange={(e) => {
+              search(e.target.value)
+              more(40)
+            }}
+          />
+          <Selector
+            icon={ListFilter}
+            label="Datenquelle"
+            options={[['', 'Alle Datenquellen'], ...sourceOptions]}
+            value={source}
+            change={(id) => {
+              location.hash = id ? 'events?source=' + id : 'events'
+            }}
+          />
+        </div>
         <p>
           {filtered.length} Treffer in den letzten {data.events.length}{' '}
           Ereignissen
@@ -81,6 +135,7 @@ export function Events({
         labels={[
           'Zeit',
           'Quell-IP',
+          'Datenquelle',
           'Dienst',
           'Port',
           'Ereignis',
@@ -94,9 +149,12 @@ export function Events({
             <td>
               <button className="mono">{e.source_ip}</button>
             </td>
-            <td>{e.service.toUpperCase()}</td>
-            <td>{e.port}</td>
-            <td>{kindLabel[e.kind]}</td>
+            <td>
+              <SourceInfo id={e.honeypot} />
+            </td>
+            <td>{serviceLabel(e.service)}</td>
+            <td>{e.port || '–'}</td>
+            <td>{eventLabel(e)}</td>
             <td>{e.sensor}</td>
             <td>
               <ChevronRight size={15} />
@@ -309,21 +367,28 @@ export function Administration({
               Signal vor weniger als zwei Minuten
             </p>
             {admin && (
-              <Button
-                onClick={() =>
-                  ask({
-                    title: 'Sensor hinzufügen',
-                    description:
-                      'Vergib einen eindeutigen Namen für den Standort.',
-                    path: 'sensors',
-                    method: 'POST',
-                    form: 'sensor',
-                  })
-                }
-              >
-                <Plus size={16} />
-                Sensor hinzufügen
-              </Button>
+              <div className="row">
+                <Button asChild size="sm" variant="ghost">
+                  <a href="#settings">
+                    Zonen &amp; Installation <ArrowRight size={14} />
+                  </a>
+                </Button>
+                <Button
+                  onClick={() =>
+                    ask({
+                      title: 'Sensor hinzufügen',
+                      description:
+                        'Vergib einen eindeutigen Namen für den Standort.',
+                      path: 'sensors',
+                      method: 'POST',
+                      form: 'sensor',
+                    })
+                  }
+                >
+                  <Plus size={16} />
+                  Sensor hinzufügen
+                </Button>
+              </div>
             )}
           </div>
           <Table
@@ -336,6 +401,7 @@ export function Administration({
                     {s.name}
                     <ChevronRight size={14} />
                   </button>
+                  {s.zone && <span className="sensor-zone">{s.zone}</span>}
                 </td>
                 <td>
                   <span className="row">

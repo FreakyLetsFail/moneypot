@@ -20,9 +20,14 @@ ingest.example.org {
 
 # Zusätzlich am Netzrand auf das Verwaltungsnetz beschränken.
 hive.example.org {
-    @admin remote_ip 10.44.0.0/16
+    @admin {
+        remote_ip 10.44.0.0/16
+        not path /api/v1/events*
+    }
     handle @admin {
-        reverse_proxy 127.0.0.1:8421
+        reverse_proxy 127.0.0.1:8421 {
+            header_up X-Moneypot-Dashboard 1
+        }
     }
     handle {
         respond 403

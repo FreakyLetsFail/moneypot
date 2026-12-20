@@ -8,7 +8,8 @@ import {
   Radio,
 } from 'lucide-react'
 import { api, messages, Modal, when } from './common'
-import { kindLabel, type Snapshot, type EventRow, type Finding } from './types'
+import { eventLabel, serviceLabel } from './Catalog'
+import { type Snapshot, type EventRow, type Finding } from './types'
 
 const time = new Intl.DateTimeFormat('de', {
   hour: '2-digit',
@@ -102,7 +103,7 @@ function Evidence({
             <button key={e.sensor + e.id} onClick={() => select(e)}>
               <span>
                 <b>
-                  {kindLabel[e.kind]} · {e.service.toUpperCase()}
+                  {eventLabel(e)} · {serviceLabel(e.service)}
                 </b>
                 <small>{e.sensor}</small>
               </span>
