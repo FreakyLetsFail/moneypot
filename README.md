@@ -81,23 +81,25 @@ SQLite läuft im WAL-Modus im Hive-Container ohne eigenen Netzwerkport. Im Volum
 
 ## Sensor installieren
 
-Auf einer getrennten Linux-VM mit Bash, Docker Engine ab 28 im Rootbetrieb und Compose v2 im Projektverzeichnis starten.
+Auf einer getrennten Linux-VM mit Bash, Python 3, Docker Engine ab 28 im Rootbetrieb und Compose v2 im Projektverzeichnis starten.
 
 ```sh
-sudo ./install-sensor.sh
+sudo ./install-sensor.sh --profile high
 ```
 
-Als Hive-Adresse den Upload-Host eingeben, etwa `https://ingest.example.org`. Danach den Sensor-Schlüssel und optional Proxy und CA-Bundle angeben. Der Forwarder verbindet sich nur über den gewählten Weg. Bei Verbindungsverlust puffert er bis zu 50.000 Ereignisse. Nach erfolgreicher Annahme durch den Hive werden sie lokal aus der Queue entfernt. Doppelte IDs innerhalb eines Sensors werden während der Aufbewahrung ignoriert.
+Für den ersten Loopback-Test nutzt der Befehl hohe Ports. Als Hive-Adresse den Upload-Host eingeben, etwa `https://ingest.example.org` oder `https://ingest.example.org:8443`. Der gewählte HTTPS-Port muss am Empfänger und gegebenenfalls am CONNECT-Proxy freigegeben sein. Danach den Sensor-Schlüssel und optional Proxy und CA-Bundle angeben. Der Forwarder verbindet sich nur über den gewählten Weg. Bei Verbindungsverlust puffert er bis zu 50.000 Ereignisse. Nach erfolgreicher Annahme durch den Hive werden sie lokal aus der Queue entfernt. Doppelte IDs innerhalb eines Sensors werden während der Aufbewahrung ignoriert.
 
-| Dienst | Lokaler TCP-Port | Honeypot |
-| --- | ---: | --- |
-| SSH | 2222 | Cowrie |
-| Telnet | 2223 | Cowrie |
-| HTTP | 8080 | OpenCanary |
-| MySQL | 3306 | OpenCanary |
-| Redis | 6379 | OpenCanary |
+| Dienst | TCP dedicated | TCP high | Honeypot |
+| --- | ---: | ---: | --- |
+| SSH | 22 | 2222 | Cowrie |
+| Telnet | 23 | 2223 | Cowrie |
+| HTTP | 80 | 8080 | OpenCanary |
+| MySQL | 3306 | 3306 | OpenCanary |
+| Redis | 6379 | 6379 | OpenCanary |
 
-Zunächst sind alle Köder an Loopback gebunden. Auf dem Sensor mit `curl -fsSL http://127.0.0.1:8080/ -o /dev/null` ein Testereignis erzeugen und im Hive die Anzeige prüfen. Erst nach geprüfter Netztrennung die private IPv4-Adresse der Sensor-VM mit `--bind` setzen. Bei einer erneuten Installation alle Parameter wiederholen. Keine bestehenden Dienste oder SSH-Ports werden umkonfiguriert.
+Zunächst sind alle Köder an Loopback gebunden. Auf dem Sensor mit `curl -fsSL http://127.0.0.1:8080/ -o /dev/null` ein Testereignis erzeugen und im Hive die Anzeige prüfen. Erst nach geprüfter Netztrennung die private IPv4-Adresse der Sensor-VM mit `--bind` setzen. Bei einer erneuten Installation alle Parameter wiederholen. Bei Neuinstallationen ohne Profil gilt `dedicated`, bei Updates bleibt das bestehende Profil erhalten. Für den Wechsel vom Test zu den Standardports ausdrücklich `--profile dedicated` angeben.
+
+**Port 22 belegt?** Der Installer bricht vor dem Start ab. Für dedizierte Sensoren kann er OpenSSH mit `--move-ssh --management-ip 10.42.99.5` nach einer zweiten bestätigten Anmeldung auf die angegebene Verwaltungsadresse und Port 64295 verlegen. Vorher die [Voraussetzungen und Rücknahme](docs/honeypots.md#ssh-verwaltung) lesen. Der Hive ändert keine Dienste auf Sensoren.
 
 [Netztrennung, Proxy-Datei und nichtinteraktive Installation](docs/honeypots.md) · [Puffer, Quittung und Fehlerfälle](sensor/README.md)
 

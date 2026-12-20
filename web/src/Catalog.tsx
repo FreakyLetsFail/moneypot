@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { Button } from './components/ui/button'
 import { kindLabel, type EventRow } from './types'
+import { profiles, type Service } from './ports'
 import './catalog.css'
 
 type Source = {
@@ -23,7 +24,7 @@ type Source = {
   summary: string
   note: string
   docs: string
-  ports?: [string, number, string][]
+  ports?: [Service, string][]
 }
 
 const sources: Record<string, Source> = {
@@ -34,10 +35,10 @@ const sources: Record<string, Source> = {
     summary:
       'Cowrie simuliert einen Server mit SSH und Telnet. Bei jeder Verbindung sieht der Sensor die Quell-IP, die auch zu einem Proxy gehören kann.',
     ports: [
-      ['SSH', 2222, 'Verbindungen und Anmeldeversuche'],
-      ['Telnet', 2223, 'Verbindungen und Anmeldeversuche'],
+      ['SSH', 'Verbindungen und Anmeldeversuche'],
+      ['Telnet', 'Verbindungen und Anmeldeversuche'],
     ],
-    note: 'In diesem Profil weist Cowrie Anmeldungen ab. SFTP und SSH-Weiterleitung sind deaktiviert.',
+    note: 'Cowrie weist in beiden Profilen Anmeldungen ab. SFTP und SSH-Weiterleitung sind deaktiviert.',
     docs: 'https://docs.cowrie.org/en/latest/OUTPUT.html',
   },
   opencanary: {
@@ -47,9 +48,9 @@ const sources: Record<string, Source> = {
     summary:
       'OpenCanary simuliert die Anmeldung an einem Netzwerkspeicher und zwei Datenbankdienste.',
     ports: [
-      ['HTTP', 8080, 'Webanfragen und Anmeldeversuche'],
-      ['MySQL', 3306, 'Verbindungen und Anmeldeversuche'],
-      ['Redis', 6379, 'Befehlsereignisse ohne Befehlsinhalt'],
+      ['HTTP', 'Webanfragen und Anmeldeversuche'],
+      ['MySQL', 'Verbindungen und Anmeldeversuche'],
+      ['Redis', 'Befehlsereignisse ohne Befehlsinhalt'],
     ],
     note: 'Ein Seitenaufruf kann durch eine Weiterleitung zwei Meldungen auslösen. Bei Redis kann eine reine TCP-Verbindung unbemerkt bleiben.',
     docs: 'https://opencanary.readthedocs.io/en/latest/',
@@ -124,10 +125,23 @@ function Details({ source }: { source: Source }) {
       <p>{source.summary}</p>
       {source.ports && (
         <ul className="catalog-ports">
-          {source.ports.map(([name, port, signal]) => (
+          <li aria-hidden="true" className="catalog-port-head">
+            <span>Dienst</span>
+            <span>Standard</span>
+            <span>Hoch</span>
+            <span>Ereignisse</span>
+          </li>
+          {source.ports.map(([name, signal]) => (
             <li key={name}>
               <strong>{name}</strong>
-              <code>{port}/tcp</code>
+              <code
+                aria-label={'Standardport ' + profiles.dedicated[name] + ' TCP'}
+              >
+                {profiles.dedicated[name]}/tcp
+              </code>
+              <code aria-label={'Hohes Profil ' + profiles.high[name] + ' TCP'}>
+                {profiles.high[name]}/tcp
+              </code>
               <span>{signal}</span>
             </li>
           ))}
@@ -187,6 +201,9 @@ export function Catalog() {
         Die beiden Köder simulieren fünf Dienste im internen Netz. Der Hive
         erhält die Quell-IP, den Zeitpunkt, den Dienst, den Port und die Art des
         Kontakts. Der Sensor überträgt weder Passwörter noch Befehlsinhalte.
+        Neue Installationen verwenden <code>dedicated</code> für Standardports.
+        Das Profil <code>high</code> weicht bei SSH, Telnet und HTTP auf hohe
+        Ports aus.
       </p>
       <div className="catalog-grid">
         <Card id="cowrie" />

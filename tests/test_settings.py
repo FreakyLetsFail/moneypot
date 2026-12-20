@@ -116,6 +116,7 @@ def test_settings_reject_invalid_addresses_untrusted_text_and_duplicate_sensors(
         {"management": "0.0.0.0/0"},
         {"networks": "10.12.3.4/16"},
         {"scanners": "10.12.0.0/16"},
+        *({"receiver_port": port} for port in (True, "8443", 0, 80, 2019, 8421, 65536)),
         {"retention": False},
         {"retention": 0},
         {"retention": 3651},
@@ -143,6 +144,30 @@ def test_settings_reject_invalid_addresses_untrusted_text_and_duplicate_sensors(
         assert response.status_code == 422, change
         assert "private-value" not in response.text
     assert plan(admin) == first
+
+
+def test_receiver_port_is_separate_from_dashboard_and_certificate_names(admin):
+    original = plan(admin)
+    assert original.pop("receiver_port") == 443
+    legacy = admin.put(SETTINGS, json=original).raise_for_status().json()["plan"]
+    assert legacy["receiver_port"] == 443
+    updated = {
+        **legacy,
+        "dashboard": "admin.example.org",
+        "receiver": "ingest.example.org",
+        "receiver_port": 8443,
+        "certificates": "existing",
+        "management": "10.44.0.0/16",
+        "mtls": True,
+        "zones": [ZONE],
+    }
+    exported = admin.put(SETTINGS, json=updated).raise_for_status().json()["caddy"]
+    assert plan(admin)["receiver_port"] == 8443
+    assert exported.startswith("https://ingest.example.org:8443 {")
+    assert "/etc/caddy/tls/ingest.example.org.crt" in exported
+    assert "mode require_and_verify" in exported
+    assert "\nadmin.example.org {" in exported
+    assert exported.count(":8443") == 1
 
 
 def test_demo_caddy_is_role_separated_and_requires_explicit_access_lists():

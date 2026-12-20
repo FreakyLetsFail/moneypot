@@ -7,8 +7,12 @@ test('Katalog verlinkt auf gefilterte Ereignisse mit zugänglicher Erklärung', 
   await expect(page.getByRole('heading', { name: 'Honeypots' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Cowrie' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'OpenCanary' })).toBeVisible()
-  await expect(page.getByText('2222/tcp')).toBeVisible()
-  await expect(page.getByText('6379/tcp')).toBeVisible()
+  for (const port of [22, 23, 80, 2222, 2223, 8080]) {
+    await expect(page.getByText(port + '/tcp', { exact: true })).toBeVisible()
+  }
+  for (const port of [3306, 6379]) {
+    await expect(page.getByText(port + '/tcp', { exact: true })).toHaveCount(2)
+  }
   const passive = page.getByRole('region', { name: 'Passive Datenquellen' })
   await expect(passive.getByRole('article')).toHaveCount(3)
   await page.getByRole('link', { name: 'Ereignisse von Cowrie' }).click()
@@ -24,6 +28,7 @@ test('Katalog verlinkt auf gefilterte Ereignisse mit zugänglicher Erklärung', 
   await info.focus()
   await info.press('Enter')
   const pop = page.getByRole('dialog', { name: 'Cowrie' })
+  await expect(pop.getByText('23/tcp', { exact: true })).toBeVisible()
   await expect(pop.getByText('2223/tcp')).toBeVisible()
   await expect(
     page.getByRole('dialog', { name: 'Ereignisdetails' }),

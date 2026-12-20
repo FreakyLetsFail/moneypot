@@ -17,9 +17,9 @@ def seed():
     now = time.time()
     pool = [f"10.42.{vlan}.{n}" for vlan in (10, 20, 30, 40) for n in range(100, 145)]
     services = [
-        ("ssh", 2222),
-        ("http", 8080),
-        ("telnet", 2223),
+        ("ssh", 22),
+        ("http", 80),
+        ("telnet", 23),
         ("redis", 6379),
         ("mysql", 3306),
     ]

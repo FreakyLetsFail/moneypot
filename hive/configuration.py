@@ -33,6 +33,7 @@ class Configuration(StrictModel):
     placement: Literal["internal", "cloud"] = "internal"
     dashboard: str = Field(default="", max_length=253)
     receiver: str = Field(default="", max_length=253)
+    receiver_port: int = Field(default=443, ge=1, le=65535)
     management: str = Field(default="", max_length=1024)
     certificates: Literal["auto", "existing"] = "auto"
     mtls: bool = False
@@ -79,6 +80,11 @@ class Configuration(StrictModel):
                 parts.append(str(value))
             return ",".join(dict.fromkeys(parts))
 
+        require(
+            self.receiver_port == 443
+            or (self.receiver_port >= 1024 and self.receiver_port not in (2019, 8421)),
+            "Empfängerport 443 oder 1024 bis 65535 wählen. 2019 und 8421 sind reserviert.",
+        )
         for host in (self.dashboard, self.receiver):
             require(
                 not host or domain(host),
@@ -226,7 +232,10 @@ def caddyfile(plan):
 """
         return f"    tls{pair}\n" if pair else ""
 
-    return f"""{plan.receiver} {{
+    endpoint = plan.receiver
+    if plan.receiver_port != 443:
+        endpoint = f"https://{plan.receiver}:{plan.receiver_port}"
+    return f"""{endpoint} {{
 {tls(plan.receiver, plan.mtls)}    @ingest {{
         remote_ip {egress}
         method POST

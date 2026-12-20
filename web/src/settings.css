@@ -607,3 +607,70 @@
     border-radius: 8px;
   }
 }
+.cfg-receiver {
+  grid-template-columns: minmax(0, 1fr) 106px;
+}
+.cfg-endpoint {
+  display: block;
+  color: var(--text);
+  margin-top: 5px;
+  font-size: 12px;
+}
+.cfg-profiles legend {
+  margin-bottom: 8px;
+  font-weight: 550;
+}
+.cfg-profiles .cfg-pair {
+  gap: 8px;
+}
+.cfg-profiles .cfg-pair label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 15px 1fr;
+  border: 1px solid #343943;
+  border-radius: 9px;
+  gap: 3px 8px;
+  cursor: pointer;
+  background: #101216;
+  padding: 12px;
+}
+.cfg-profiles label:has(input:checked) {
+  border-color: #ffba4380;
+  background: #ffba4308;
+}
+.cfg-profiles label:has(input:checked) span {
+  color: var(--accent);
+}
+.cfg-profiles input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.cfg-profiles small {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cfg-profiles code {
+  font-size: 11px;
+  grid-column: 1 / -1;
+  margin-top: 5px;
+}
+.cfg-profiles p,
+.cfg-ssh p {
+  font-size: 12px;
+}
+.cfg-profiles p {
+  margin-top: 7px;
+}
+.cfg-ssh {
+  display: grid;
+  gap: 12px;
+  border-block: 1px solid var(--line);
+  padding-block: 14px;
+}
+@media (max-width: 500px) {
+  .cfg-receiver {
+    grid-template-columns: 1fr;
+  }
+}

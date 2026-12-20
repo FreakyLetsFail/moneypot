@@ -42,6 +42,10 @@ services:
     networks: [uplink]
     environment:
       MP_LISTENER_HEALTH: "1"
+      # Pre-profile installations retain high ports until explicitly migrated.
+      MP_SSH_PORT: "${MP_SSH_PORT:-2222}"
+      MP_TELNET_PORT: "${MP_TELNET_PORT:-2223}"
+      MP_HTTP_PORT: "${MP_HTTP_PORT:-8080}"
       HIVE_URL: ${MP_HIVE_URL:?Run install-sensor.sh}
       SENSOR_TOKEN_FILE: /run/secrets/sensor_token
       PROXY_URL_FILE: ${MP_PROXY_FILE:-}
@@ -75,8 +79,8 @@ services:
       start_period: 12s
       retries: 3
     ports:
-      - "${MP_BIND:-127.0.0.1}:2222:2222"
-      - "${MP_BIND:-127.0.0.1}:2223:2223"
+      - "${MP_BIND:-127.0.0.1}:${MP_SSH_PORT:-2222}:2222"
+      - "${MP_BIND:-127.0.0.1}:${MP_TELNET_PORT:-2223}:2223"
     volumes:
       - ./decoys/check_listener.py:/opt/check_listener.py:ro,z
       - ./decoys/cowrie_output.py:/cowrie/cowrie-git/src/cowrie/output/moneypot.py:ro,Z
@@ -98,7 +102,7 @@ services:
       start_period: 12s
       retries: 3
     ports:
-      - "${MP_BIND:-127.0.0.1}:8080:8080"
+      - "${MP_BIND:-127.0.0.1}:${MP_HTTP_PORT:-8080}:8080"
       - "${MP_BIND:-127.0.0.1}:3306:3306"
       - "${MP_BIND:-127.0.0.1}:6379:6379"
     volumes:

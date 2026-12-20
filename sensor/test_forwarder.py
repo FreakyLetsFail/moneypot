@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import urllib3
-
 from forwarder import MAX_LINE, Hive, Spool, configured_logs, normalize, parse_domains
 
 COWRIE = b'{"eventid":"cowrie.login.failed","timestamp":"2025-01-02T03:04:05Z","src_ip":"192.0.2.3","username":"SECRET","password":"SECRET"}\n'
@@ -22,12 +21,69 @@ TOKEN = "mp_" + "Z" * 43
 
 class Logs(unittest.TestCase):
     def setUp(self):
+        # Do not let a local Compose profile change the upgrade-default tests.
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                MP_SSH_PORT="",
+                MP_TELNET_PORT="",
+                MP_HTTP_PORT="",
+                MP_LISTENER_HEALTH="",
+            )
+        )
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.log = Path(temp.name) / "decoy.log"
         self.path = Path(temp.name) / "spool"
         self.spool = Spool(self.path, limit=2)
         self.addCleanup(self.spool.db.close)
+
+    def test_published_ports_preserve_imports_and_previous_queue_entries(self):
+        dedicated = {"MP_SSH_PORT": "22", "MP_TELNET_PORT": "23", "MP_HTTP_PORT": "80"}
+        high = {"MP_SSH_PORT": "2222", "MP_TELNET_PORT": "2223", "MP_HTTP_PORT": "8080"}
+        telnet = COWRIE.replace(b"{", b'{"dst_port":2223,')
+        ids = b'{"event_type":"alert","src_ip":"10.0.0.5","dest_port":8080,"timestamp":"2025-01-03T00:00:00Z"}'
+        for env, expected in (
+            (dedicated, [22, 23, 80]),
+            (high, [2222, 2223, 8080]),
+            ({}, [2222, 2223, 8080]),
+        ):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                events = [
+                    normalize("cowrie", COWRIE),
+                    normalize("cowrie", telnet),
+                    normalize("opencanary", CANARY),
+                    normalize(
+                        "opencanary",
+                        CANARY.replace(b"3000", b"9003").replace(b"8080", b"3306"),
+                    ),
+                    normalize(
+                        "opencanary",
+                        CANARY.replace(b"3000", b"17001").replace(b"8080", b"6379"),
+                    ),
+                    normalize("suricata", ids),
+                ]
+                self.assertEqual(
+                    [e["port"] for e in events], expected + [3306, 6379, 8080]
+                )
+        with patch.dict(os.environ, high, clear=True):
+            self.log.write_bytes(COWRIE)
+            self.spool.tail("cowrie", self.log)
+        with patch.dict(os.environ, dedicated, clear=True):
+            spool = Spool(self.path)
+            self.addCleanup(spool.db.close)
+            with self.log.open("ab") as file:
+                file.write(telnet)
+            spool.tail("cowrie", self.log)
+            self.assertEqual([e["port"] for e in spool.batch()[1]], [2222, 23])
+
+    def test_invalid_or_duplicate_published_ports_stop_startup(self):
+        for value in ("0", "65536", "22/tcp", "2223", "6379"):
+            with (
+                patch.dict(os.environ, {"MP_SSH_PORT": value}, clear=True),
+                self.assertRaises(ValueError),
+            ):
+                Spool(self.path)
 
     def test_stopped_decoy_with_quiet_but_valid_log(self):
         self.log.touch()

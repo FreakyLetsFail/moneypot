@@ -144,6 +144,23 @@ def parse_domains(raw):
     return frozenset(allowed)
 
 
+def published_ports():
+    """Map the decoys' fixed container listeners to their published host ports."""
+    ports = {}
+    used = {3306, 6379}
+    for source, listener, variable in (
+        ("cowrie", 2222, "MP_SSH_PORT"),
+        ("cowrie", 2223, "MP_TELNET_PORT"),
+        ("opencanary", 8080, "MP_HTTP_PORT"),
+    ):
+        port = _number(os.getenv(variable) or listener)
+        if not 1 <= port <= 65535 or port in used:
+            raise ValueError(variable)
+        ports[source, listener] = port
+        used.add(port)
+    return ports
+
+
 def configured_logs():
     logs = {
         "cowrie": os.getenv("COWRIE_LOG", "/logs/cowrie/cowrie.json"),
@@ -210,7 +227,7 @@ def _windows(record):
     return service, 0, source, stamp
 
 
-def _parse(honeypot, line, canary_domains=frozenset()):
+def _parse(honeypot, line, canary_domains, host_ports):
     """Raise for broken lines, return None for valid operational noise."""
     if len(line) > MAX_LINE:
         raise ValueError("line")
@@ -304,7 +321,7 @@ def _parse(honeypot, line, canary_domains=frozenset()):
         "id": str(uuid4()),
         "timestamp": timestamp.isoformat().replace("+00:00", "Z"),
         "source_ip": str(address),
-        "port": port,
+        "port": host_ports.get((honeypot, port), port),
         "service": service,
         "honeypot": honeypot,
         "kind": kind,
@@ -316,7 +333,7 @@ def normalize(honeypot, line, canary_domains=None):
     try:
         if honeypot == "zeek" and canary_domains is None:
             canary_domains = parse_domains(os.getenv("MP_CANARY_DOMAINS", ""))
-        return _parse(honeypot, line, canary_domains)
+        return _parse(honeypot, line, canary_domains, published_ports())
     except INVALID:
         return None
 
@@ -351,6 +368,7 @@ class Spool:
     """Only the main thread touches SQLite. Cursors advance with queue writes."""
 
     def __init__(self, path, limit=50000, *, canary_domains=frozenset()):
+        self.host_ports = published_ports()
         self.canary_domains = canary_domains
         self.db = sqlite3.connect(path)
         self.limit = limit
@@ -422,7 +440,7 @@ class Spool:
                     skipping = False
                 else:
                     try:
-                        event = _parse(name, line, self.canary_domains)
+                        event = _parse(name, line, self.canary_domains, self.host_ports)
                     except INVALID:
                         broken = True
                     else:

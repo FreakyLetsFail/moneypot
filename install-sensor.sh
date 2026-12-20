@@ -12,6 +12,7 @@ sudo ./install-sensor.sh
 sudo ./install-sensor.sh --hive https://hive.example.org --token-file /secure/token
     [--proxy-file /secure/proxy] [--ca /secure/ca.pem] [--bind 127.0.0.1] [--no-start]
     [--client-cert /secure/sensor.pem --client-key /secure/sensor.key]
+    [--profile dedicated|high] [--move-ssh --management-ip IP [--management-port 64295]]
     [--windows] [--zeek --canary-domains lure.example.org,other.example.org] [--suricata]
 
 Ohne --token-file fragt das Skript interaktiv nach Token und Proxy-URL.
@@ -21,23 +22,32 @@ Für mTLS beide PEM-Dateien angeben (privater Schlüssel ohne Passphrase).
 Optionale Importe lesen ausschließlich dedizierte JSONL-Exporte gemäß docs/honeypots.md.
 --bind setzt die lokale IPv4-Adresse für die fünf Köderports.
 Nur Loopback oder private IPv4-Adressen im isolierten internen Netz verwenden.
+Neuinstallation: dedicated (22, 23, 80). high behält 2222, 2223 und 8080.
+Bei Updates ohne --profile bleiben die bisherigen Ports erhalten.
+Nur --move-ssh ändert OpenSSH einmalig auf einem dedizierten Linux-Sensor.
+Zweite SSH-Anmeldung und Konsolenzugriff erforderlich. Siehe docs/honeypots.md.
 HELP
 }
 
 hive='' token_file='' proxy_file='' ca='' proxy='' bind=127.0.0.1 start=yes
+profile='' move_ssh='' management_ip='' management_port=''
 windows='' zeek='' suricata='' domains='' client_cert='' client_key=''
 while (($#)); do
   case $1 in
     --help|-h) usage; exit 0 ;;
     --no-start) start=no; shift; continue ;;
+    --move-ssh) move_ssh=1; shift; continue ;;
     --windows) windows=1; shift; continue ;;
     --zeek) zeek=1; shift; continue ;;
     --suricata) suricata=1; shift; continue ;;
-    --hive|--token-file|--proxy-file|--ca|--bind|--canary-domains|--client-cert|--client-key)
+    --profile|--management-ip|--management-port|--hive|--token-file|--proxy-file|--ca|--bind|--canary-domains|--client-cert|--client-key)
       [[ -n ${2:-} ]] || die 'Wert fehlt. Siehe --help.' ;;
     *) die 'Unbekannte Option. Siehe --help.' ;;
   esac
   case $1 in
+    --profile) profile=$2 ;;
+    --management-ip) management_ip=$2 ;;
+    --management-port) management_port=$2 ;;
     --hive) hive=$2 ;;
     --token-file) token_file=$2 ;;
     --proxy-file) proxy_file=$2 ;;
@@ -49,6 +59,20 @@ while (($#)); do
   esac
   shift 2
 done
+
+case "$profile" in ''|high|dedicated) ;; *) die 'Unbekanntes Portprofil.' ;; esac
+if [[ $move_ssh ]]; then
+  [[ $start == yes && $profile != high && $management_ip ]] ||
+    die '--move-ssh erfordert dedicated, --management-ip und einen interaktiven Start.'
+  profile=dedicated
+  management_port=${management_port:-64295}
+  [[ $management_port =~ ^[1-9][0-9]{0,4}$ ]] || die 'Ungültiger SSH-Verwaltungsport.'
+  (( (management_port >= 1024 && management_port <= 65535 && management_port != 3306 && management_port != 6379) ||
+       management_port == 22 )) || die 'Ungültiger SSH-Verwaltungsport.'
+  [[ $management_port != 22 || $management_ip != "$bind" ]] || die 'Port 22 benötigt eine separate Verwaltungs-IP.'
+elif [[ $management_ip || $management_port ]]; then
+  die 'Verwaltungsoptionen erfordern --move-ssh.'
+fi
 
 if [[ $client_cert || $client_key ]]; then
   [[ -f $client_cert && -r $client_cert && -f $client_key && -r $client_key ]] ||
@@ -80,13 +104,22 @@ hive=${hive%/}
 [[ $hive =~ ^https://([A-Za-z0-9][A-Za-z0-9.-]*|\[[a-fA-F0-9:]+\])(:[1-9][0-9]{0,4})?$ ]] ||
   die 'HTTPS-Adresse ohne Benutzer, Pfad, Query oder Fragment erforderlich.'
 [[ ! ${BASH_REMATCH[2]} || ${BASH_REMATCH[2]#:} -le 65535 ]] || die 'Ungültiger Hive-Port.'
-[[ $bind =~ ^([1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || die 'Bitte eine einzelne IPv4-Adresse angeben.'
-IFS=. read -ra octets <<<"$bind"
-for octet in "${octets[@]}"; do (( octet <= 255 )) || die 'IPv4-Adresse ungültig.'; done
-case "$bind" in
-  127.*|10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*) ;;
-  *) die 'Nur Loopback oder private IPv4-Adressen (RFC 1918) erlaubt.' ;;
-esac
+validate_ip() (
+  local addr=$1
+  [[ $addr =~ ^([1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || die 'Bitte eine einzelne IPv4-Adresse angeben.'
+  IFS=. read -ra octets <<<"$addr"
+  for octet in "${octets[@]}"; do (( octet <= 255 )) || die 'IPv4-Adresse ungültig.'; done
+  case "$addr" in
+    127.*|10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*) ;;
+    *) die 'Nur Loopback oder private IPv4-Adressen (RFC 1918) erlaubt.' ;;
+  esac
+)
+validate_ip "$bind"
+if [[ $move_ssh ]]; then
+  validate_ip "$management_ip"
+  [[ $management_ip != 127.* ]] || die 'Private Verwaltungs-IP erforderlich.'
+  [[ -t 0 ]] || die 'SSH-Umstellung nur interaktiv möglich.'
+fi
 
 if [[ $token_file ]]; then
   [[ -f $token_file && -r $token_file ]] || die 'Token-Datei fehlt.'
@@ -120,6 +153,10 @@ fi
 
 [[ $(uname -s) == Linux && $EUID == 0 ]] || die 'Bitte mit sudo auf einem Linux-Sensor ausführen.'
 docker compose version >/dev/null
+if [[ $move_ssh ]]; then
+  [[ -z ${DOCKER_HOST:-} && $(docker context inspect --format '{{.Endpoints.docker.Host}}') == unix:///var/run/docker.sock ]] ||
+    die 'Für die SSH-Umstellung ist die lokale Docker Engine am Standardsocket erforderlich.'
+fi
 engine=$(docker version --format '{{.Server.Version}}')
 [[ $engine =~ ^([0-9]+)\. && ${BASH_REMATCH[1]} -ge 28 ]] || die 'Docker Engine ab 28 erforderlich.'
 security=$(docker info --format '{{json .SecurityOptions}}')
@@ -131,6 +168,17 @@ state=/var/lib/moneypot-sensor
 install -d -m 0700 "$cfg" "$state"
 exec 9>"$cfg/setup.lock"
 flock -n 9 || die 'Eine andere Sensorinstallation läuft.'
+for pending in "$cfg"/moneypot-ssh-*/pending; do
+  [[ ! -e $pending ]] || die 'Eine frühere SSH-Umstellung ist noch offen. Sicherung und Rücknahme prüfen.'
+done
+if [[ ! $profile ]]; then
+  profile=dedicated
+  if [[ -f $cfg/sensor.env ]] && ! grep -qx MP_SSH_PORT=22 "$cfg/sensor.env"; then
+    profile=high
+  fi
+fi
+ssh_port=22 telnet_port=23 http_port=80
+if [[ $profile == high ]]; then ssh_port=2222 telnet_port=2223 http_port=8080; fi
 install -d -m 0750 -o 999 -g 999 "$state/cowrie"
 install -d -m 0750 -o 10002 -g 10002 "$state/opencanary"
 install -d -m 0700 -o 10001 -g 10001 "$state/queue"
@@ -156,7 +204,16 @@ if [[ $zeek ]]; then prepare_import zeek dns.jsonl; fi
 if [[ $suricata ]]; then prepare_import suricata eve.jsonl; fi
 
 stage=$(mktemp -d "$cfg/setup.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+migration=''
+cleanup() {
+  if [[ $migration && -f $migration/pending ]]; then
+    python3 -I scripts/sensor_ports.py rollback "$migration" ||
+      printf 'SSH-Rücknahme prüfen. Sicherung in %s\n' "$migration" >&2
+  fi
+  rm -rf -- "$stage"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 install -d -m 0750 -g 10001 "$stage/secrets"
 
 write_secret() {
@@ -196,6 +253,9 @@ printf 'MP_HIVE_URL=%s\nMP_BIND=%s\nMP_PROXY_FILE=%s\nMP_CA_FILE=%s\n' \
   "$hive" "$bind" "$proxy_path" "$ca_path" >"$stage/sensor.env"
 printf 'MP_MTLS=%s\nMP_IMPORT_WINDOWS=%s\nMP_IMPORT_ZEEK=%s\nMP_IMPORT_SURICATA=%s\nMP_CANARY_DOMAINS=%s\n' \
   "$mtls" "$windows" "$zeek" "$suricata" "$domains" >>"$stage/sensor.env"
+printf 'MP_SSH_PORT=%s\nMP_TELNET_PORT=%s\nMP_HTTP_PORT=%s\n' \
+  "$ssh_port" "$telnet_port" "$http_port" >>"$stage/sensor.env"
+unset MP_SSH_PORT MP_TELNET_PORT MP_HTTP_PORT COMPOSE_PROJECT_NAME
 unset MP_HIVE_URL MP_BIND MP_PROXY_FILE MP_CA_FILE
 unset MP_MTLS MP_IMPORT_WINDOWS MP_IMPORT_ZEEK MP_IMPORT_SURICATA MP_CANARY_DOMAINS
 cd -- "$(dirname -- "$0")"
@@ -211,8 +271,16 @@ done
 compose=(docker compose --env-file "$stage/sensor.env" -f sensor.compose.yaml)
 "${compose[@]}" config --quiet
 if [[ $start == yes ]]; then
+  ports=("$telnet_port" "$http_port" 3306 6379)
+  if [[ ! $move_ssh ]]; then ports+=("$ssh_port"); fi
+  command -v python3 >/dev/null || die 'Python 3 für die Portprüfung erforderlich.'
+  python3 -I scripts/sensor_ports.py check "$bind" "${ports[@]}"
   "${compose[@]}" pull --policy missing cowrie opencanary
   "${compose[@]}" build sensor
+  if [[ $move_ssh ]]; then
+    migration="$cfg/moneypot-ssh-${stage##*.}"
+    python3 -I scripts/sensor_ports.py move "$migration" "$bind" "$management_ip" "$management_port"
+  fi
 fi
 
 # Swap only after validation. A running sensor still sees the old bind mount.
@@ -221,6 +289,8 @@ mv "$stage/secrets" "$cfg/secrets"
 mv "$stage/sensor.env" "$cfg/sensor.env"
 if [[ $start == yes ]]; then
   docker compose --env-file "$cfg/sensor.env" -f sensor.compose.yaml up -d --force-recreate --no-build --wait --wait-timeout 90
+  if [[ $migration ]]; then python3 -I scripts/sensor_ports.py commit "$migration"; fi
+  printf 'Profil %s · SSH %s · Telnet %s · HTTP %s · MySQL 3306 · Redis 6379\n' "$profile" "$ssh_port" "$telnet_port" "$http_port"
   printf 'Sensor gestartet. Köder an %s. Heartbeat und Testereignis im Hive prüfen.\n' "$bind"
 else
   printf 'Konfiguration gespeichert. Laufende Container erst nach --force-recreate aktualisiert.\n'

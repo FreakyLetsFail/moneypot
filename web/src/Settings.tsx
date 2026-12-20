@@ -1,4 +1,9 @@
-import { useState, useEffect, type ReactNode, type ComponentProps } from 'react'
+import {
+  useState,
+  useEffect,
+  type ReactNode,
+  type ComponentProps,
+} from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -30,73 +35,81 @@ import {
   Trash2,
   Workflow,
   type LucideIcon,
-} from 'lucide-react'
-import { Button } from './components/ui/button'
-import { Input } from './components/ui/input'
-import { Switch } from './components/ui/switch'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from './components/ui/tabs'
-import { api, messages, Modal } from './common'
-import type { Sensor, Snapshot } from './types'
-import './settings.css'
+} from "lucide-react";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Switch } from "./components/ui/switch";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
+import { api, messages, Modal } from "./common";
+import type { Sensor, Snapshot } from "./types";
+import {
+  profiles,
+  validReceiverPort,
+  validLocalIP,
+  validManagementPort,
+  type Profile,
+} from "./ports";
+import "./settings.css";
 
 type Zone = {
-  site: string
-  name: string
-  networks: string
-  egress: string
-  proxy: string
-  private_ca: boolean
-  sensors: string[]
-  windows: boolean
-  domains: string
-  suricata: boolean
-}
-type Channel = 'teams' | 'email' | 'push' | 'ai'
+  site: string;
+  name: string;
+  networks: string;
+  egress: string;
+  proxy: string;
+  private_ca: boolean;
+  sensors: string[];
+  windows: boolean;
+  domains: string;
+  suricata: boolean;
+};
+type Channel = "teams" | "email" | "push" | "ai";
 type Plan = {
-  revision: number
-  placement: 'internal' | 'cloud'
-  receiver: string
-  dashboard: string
-  management: string
-  mtls: boolean
-  certificates: 'auto' | 'existing'
-  zones: Zone[]
-  networks: string
-  scanners: string
-  retention: number
-  paused: Channel[]
-}
+  revision: number;
+  placement: "internal" | "cloud";
+  receiver: string;
+  receiver_port: number;
+  dashboard: string;
+  management: string;
+  mtls: boolean;
+  certificates: "auto" | "existing";
+  zones: Zone[];
+  networks: string;
+  scanners: string;
+  retention: number;
+  paused: Channel[];
+};
 type Config = {
-  plan: Plan
-  configured: Record<Channel, boolean>
-  caddy: string | null
-}
-type Commit = (p: Plan) => Promise<void>
+  plan: Plan;
+  configured: Record<Channel, boolean>;
+  caddy: string | null;
+};
+type Commit = (p: Plan) => Promise<void>;
 const emptyZone: Zone = {
-  site: '',
-  name: '',
-  networks: '',
-  egress: '',
-  proxy: '',
+  site: "",
+  name: "",
+  networks: "",
+  egress: "",
+  proxy: "",
   private_ca: false,
   sensors: [],
   windows: false,
-  domains: '',
+  domains: "",
   suricata: false,
-}
+};
 
 function Field({
   label,
   hint,
   ...props
-}: { label: string; hint?: ReactNode } & ComponentProps<'input'>) {
+}: { label: string; hint?: ReactNode } & ComponentProps<"input">) {
   return (
     <label className="cfg-field">
       {label}
       <Input autoComplete="off" spellCheck={false} {...props} />
       {hint && <small>{hint}</small>}
     </label>
-  )
+  );
 }
 function Toggle({
   title,
@@ -105,11 +118,11 @@ function Toggle({
   change,
   disabled = false,
 }: {
-  title: string
-  help?: ReactNode
-  on: boolean
-  change: (on: boolean) => void
-  disabled?: boolean
+  title: string;
+  help?: ReactNode;
+  on: boolean;
+  change: (on: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="cfg-toggle">
@@ -124,16 +137,16 @@ function Toggle({
         onCheckedChange={change}
       />
     </div>
-  )
+  );
 }
 function Section({
   icon: Icon,
   title,
   children,
 }: {
-  icon: LucideIcon
-  title: string
-  children: ReactNode
+  icon: LucideIcon;
+  title: string;
+  children: ReactNode;
 }) {
   return (
     <section className="box cfg-section">
@@ -143,20 +156,20 @@ function Section({
       </h2>
       {children}
     </section>
-  )
+  );
 }
 function Code({ value, file }: { value: string; file?: string }) {
-  const [status, set] = useState('')
-  useEffect(() => set(''), [value])
+  const [status, set] = useState("");
+  useEffect(() => set(""), [value]);
   function download() {
     const url = URL.createObjectURL(
-      new Blob([value + '\n'], { type: 'text/plain' }),
-    )
-    const a = document.createElement('a')
-    a.href = url
-    a.download = file!
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 2000)
+      new Blob([value + "\n"], { type: "text/plain" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file!;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   return (
     <div className="cfg-code">
@@ -169,12 +182,12 @@ function Code({ value, file }: { value: string; file?: string }) {
           onClick={() =>
             navigator.clipboard
               .writeText(value)
-              .then(() => set('Kopiert'))
-              .catch(() => set('Bitte Text markieren und kopieren'))
+              .then(() => set("Kopiert"))
+              .catch(() => set("Bitte Text markieren und kopieren"))
           }
         >
-          {status === 'Kopiert' ? <Check size={14} /> : <Copy size={14} />}
-          {status || 'Kopieren'}
+          {status === "Kopiert" ? <Check size={14} /> : <Copy size={14} />}
+          {status || "Kopieren"}
         </Button>
         {file && (
           <Button size="sm" type="button" onClick={download}>
@@ -184,7 +197,7 @@ function Code({ value, file }: { value: string; file?: string }) {
         )}
       </div>
     </div>
-  )
+  );
 }
 
 function ZoneEditor({
@@ -194,62 +207,62 @@ function ZoneEditor({
   save,
   close,
 }: {
-  plan: Plan
-  index: number
-  sensors: Sensor[]
-  save: Commit
-  close: () => void
+  plan: Plan;
+  index: number;
+  sensors: Sensor[];
+  save: Commit;
+  close: () => void;
 }) {
-  const [z, set] = useState(plan.zones[index] || emptyZone)
+  const [z, set] = useState(plan.zones[index] || emptyZone);
   const [confirm, remove] = useState(false),
-    [error, fail] = useState(''),
-    [busy, wait] = useState(false)
-  const [dns, dnsOn] = useState(!!z.domains)
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  const [dns, dnsOn] = useState(!!z.domains);
   const other = plan.zones.flatMap((item, i) =>
     i === index ? [] : item.sensors,
-  )
+  );
   const choices = sensors.filter(
     (s) => !other.includes(s.id) && (!s.revoked || z.sensors.includes(s.id)),
-  )
-  const update = (patch: Partial<Zone>) => set({ ...z, ...patch })
+  );
+  const update = (patch: Partial<Zone>) => set({ ...z, ...patch });
   async function submit() {
-    if (busy) return
-    wait(true)
-    fail('')
-    const zones = [...plan.zones]
-    if (confirm) zones.splice(index, 1)
+    if (busy) return;
+    wait(true);
+    fail("");
+    const zones = [...plan.zones];
+    if (confirm) zones.splice(index, 1);
     else
       zones[index] = {
         ...z,
         site: z.site.trim(),
         name: z.name.trim(),
         proxy: z.proxy.trim(),
-        domains: dns ? z.domains.trim() : '',
-      }
+        domains: dns ? z.domains.trim() : "",
+      };
     try {
-      await save({ ...plan, zones })
-      close()
+      await save({ ...plan, zones });
+      close();
     } catch (e) {
-      fail(messages(e))
-      wait(false)
+      fail(messages(e));
+      wait(false);
     }
   }
   return (
     <Modal
       title={
         confirm
-          ? 'Zone entfernen'
+          ? "Zone entfernen"
           : plan.zones[index]
-            ? 'Zone bearbeiten'
-            : 'Zone hinzufügen'
+            ? "Zone bearbeiten"
+            : "Zone hinzufügen"
       }
       close={() => !busy && close()}
     >
       <form
         className="cfg-zoneform"
         onSubmit={(e) => {
-          e.preventDefault()
-          submit()
+          e.preventDefault();
+          submit();
         }}
       >
         {confirm ? (
@@ -303,9 +316,9 @@ function ZoneEditor({
               onChange={(e) => update({ proxy: e.target.value })}
               placeholder="https://proxy.example.org:8443"
               hint={
-                z.proxy.startsWith('http:')
-                  ? 'HTTP überträgt Proxy-Zugangsdaten ungeschützt. HTTPS bevorzugen.'
-                  : 'Ohne Zugangsdaten. Leer lassen für eine direkte HTTPS-Verbindung.'
+                z.proxy.startsWith("http:")
+                  ? "HTTP überträgt Proxy-Zugangsdaten ungeschützt. HTTPS bevorzugen."
+                  : "Ohne Zugangsdaten. Leer lassen für eine direkte HTTPS-Verbindung."
               }
             />
             <Toggle
@@ -330,7 +343,7 @@ function ZoneEditor({
                     }
                   />
                   {s.name}
-                  {s.revoked ? ' · widerrufen' : ''}
+                  {s.revoked ? " · widerrufen" : ""}
                 </label>
               ))}
               {!choices.length && (
@@ -388,13 +401,18 @@ function ZoneEditor({
           >
             Abbrechen
           </Button>
-          <Button disabled={busy} variant={confirm ? 'destructive' : 'default'}>
-            {confirm ? 'Entfernen' : 'Zone speichern'}
+          <Button disabled={busy} variant={confirm ? "destructive" : "default"}>
+            {confirm ? "Entfernen" : "Zone speichern"}
           </Button>
         </div>
       </form>
     </Modal>
-  )
+  );
+}
+
+function receiverURL(plan: Plan) {
+  const port = plan.receiver_port ?? 443;
+  return "https://" + plan.receiver + (port === 443 ? "" : ":" + port);
 }
 
 function Install({
@@ -402,45 +420,130 @@ function Install({
   plan,
   close,
 }: {
-  z: Zone
-  plan: Plan
-  close: () => void
+  z: Zone;
+  plan: Plan;
+  close: () => void;
 }) {
-  const [ip, set] = useState('127.0.0.1')
-  const valid =
-    /^(?:127\.|10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(ip) &&
-    ip.split('.').length === 4 &&
-    ip
-      .split('.')
-      .every((v) => /^(0|[1-9][0-9]{0,2})$/.test(v) && Number(v) <= 255)
+  const [ip, set] = useState("127.0.0.1");
+  const [profile, selectProfile] = useState<Profile>("dedicated");
+  const [moveSSH, setMoveSSH] = useState(false);
+  const [managementIP, setManagementIP] = useState("");
+  const [managementPort, setManagementPort] = useState(64295);
+  const move = profile === "dedicated" && moveSSH;
+  const error = !validLocalIP(ip, true)
+    ? "Für die Köder ist nur Loopback oder eine private IPv4-Adresse zulässig."
+    : move && !validLocalIP(managementIP, false)
+      ? "Gib eine private IPv4-Adresse der Sensor-VM für den SSH-Zugang an."
+      : move && !validManagementPort(managementPort, managementIP !== ip)
+        ? "Für SSH einen Port von 1024 bis 65535 außer 3306 und 6379 wählen. Port 22 ist nur auf einer anderen IP möglich."
+        : "";
   const command = [
-    'sudo ./install-sensor.sh',
-    '--hive https://' + plan.receiver,
-    '--bind ' + ip,
-    '--token-file /secure/sensor-token',
-    z.proxy && '--proxy-file /secure/proxy-url',
-    z.private_ca && '--ca /secure/ca-bundle.pem',
-    plan.mtls &&
-      '--client-cert /secure/sensor.crt --client-key /secure/sensor.key',
-    z.windows && '--windows',
-    z.suricata && '--suricata',
-    z.domains && '--zeek --canary-domains ' + z.domains,
+    "sudo ./install-sensor.sh",
+    "--hive " + receiverURL(plan),
+    "--profile " + profile,
+    "--bind " + ip,
+    move &&
+      "--move-ssh --management-ip " +
+        managementIP +
+        " --management-port " +
+        managementPort,
+    "--token-file /secure/sensor-token",
+    z.proxy && "--proxy-file /secure/proxy-url",
+    z.private_ca && "--ca /secure/ca-bundle.pem",
+    plan.mtls && "--client-cert /secure/sensor.crt",
+    plan.mtls && "--client-key /secure/sensor.key",
+    z.windows && "--windows",
+    z.suricata && "--suricata",
+    z.domains && "--zeek --canary-domains " + z.domains,
   ]
     .filter(Boolean)
-    .join(' ' + String.fromCharCode(92, 10) + '  ')
+    .join(" " + String.fromCharCode(92, 10) + "  ");
   return (
-    <Modal title={'Installation · ' + z.name} close={close}>
+    <Modal title={"Installation · " + z.name} close={close}>
       <div className="cfg-install stack">
         <p>
           Im Projektverzeichnis der Linux-VM ausführen. Empfänger und Dateien
           vor Ort prüfen. Unter <a href="#sensors">Sensoren</a> für jede VM
-          einen eigenen Schlüssel anlegen und als{' '}
+          einen eigenen Schlüssel anlegen und als{" "}
           <code>/secure/sensor-token</code> ablegen.
         </p>
+        <fieldset className="cfg-profiles">
+          <legend>Portprofil der Köder</legend>
+          <div className="cfg-pair">
+            {(["dedicated", "high"] as const).map((key) => (
+              <label key={key}>
+                <input
+                  type="radio"
+                  name="profile"
+                  value={key}
+                  checked={profile === key}
+                  onChange={() => {
+                    selectProfile(key);
+                    setMoveSSH(false);
+                  }}
+                />
+                <span>
+                  {key === "dedicated" ? "Standardports" : "Hohe Ports"}
+                </span>
+                <small>{key} · TCP</small>
+                <code>{Object.values(profiles[key]).join(" · ")}</code>
+              </label>
+            ))}
+          </div>
+          <p>SSH, Telnet, HTTP, MySQL und Redis in dieser Reihenfolge.</p>
+        </fieldset>
+        <Field
+          label="Lokale IPv4-Adresse der Köder"
+          value={ip}
+          onChange={(e) => set(e.target.value)}
+          hint="Mit Loopback testen. Eine private Adresse erst nach Prüfung der Netztrennung einsetzen."
+        />
+        {profile === "dedicated" && (
+          <div className="cfg-ssh">
+            <Toggle
+              title="SSH-Verwaltung umstellen"
+              on={move}
+              change={setMoveSSH}
+              help="Der SSH-Köder benötigt Port 22. Ist dieser belegt, wähle hohe Ports oder bestätige die Umstellung später im Installer."
+            />
+            {move && (
+              <>
+                <div className="cfg-pair">
+                  <Field
+                    label="Management-IP"
+                    value={managementIP}
+                    placeholder="10.42.99.5"
+                    onChange={(e) => setManagementIP(e.target.value)}
+                  />
+                  <Field
+                    label="Management-Port"
+                    value={managementPort || ""}
+                    type="number"
+                    min={22}
+                    max={65535}
+                    onChange={(e) => setManagementPort(Number(e.target.value))}
+                  />
+                </div>
+                <p>
+                  Nur für den klassischen OpenSSH-Dienst ohne
+                  Socket-Aktivierung. Vor der Umstellung Konsolenzugriff
+                  sicherstellen und den neuen SSH-Port aus dem Verwaltungsnetz
+                  freigeben. Die bestehende Sitzung offen lassen, bis der neue
+                  Zugang geprüft ist.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
         {z.proxy && (
           <p>
-            Inhalt von <code>/secure/proxy-url</code> ohne abschließenden Pfad.
-            Zugangsdaten bei Bedarf nur lokal ergänzen.
+            Der Proxy muss CONNECT zu{" "}
+            <code>
+              {plan.receiver}:{plan.receiver_port ?? 443}
+            </code>{" "}
+            erlauben. In <code>/secure/proxy-url</code> die folgende URL
+            ablegen. Zugangsdaten nur lokal ergänzen.
           </p>
         )}
         {z.proxy && <Code value={z.proxy} />}
@@ -456,40 +559,28 @@ function Install({
             Empfänger und Proxy aufnehmen.
           </p>
         )}
-        <Field
-          label="Lokale IPv4-Adresse der Köder"
-          value={ip}
-          onChange={(e) => set(e.target.value)}
-          hint="Mit Loopback testen. Eine private Adresse erst nach Prüfung der Netztrennung einsetzen."
-        />
-        {valid ? (
-          <Code value={command} />
-        ) : (
-          <p role="alert">
-            Nur Loopback oder eine private IPv4-Adresse ist zulässig.
-          </p>
-        )}
+        {!error && <Code value={command} />}
         {(z.domains || z.windows || z.suricata) && (
           <p>
-            Die Exportdateien unter{' '}
-            <code>/var/lib/moneypot-sensor/imports/</code> bereitstellen.{' '}
+            Die Exportdateien unter{" "}
+            <code>/var/lib/moneypot-sensor/imports/</code> bereitstellen.{" "}
             {[
-              z.windows && 'windows/events.jsonl',
-              z.suricata && 'suricata/eve.jsonl',
-              z.domains && 'zeek/dns.jsonl',
+              z.windows && "windows/events.jsonl",
+              z.suricata && "suricata/eve.jsonl",
+              z.domains && "zeek/dns.jsonl",
             ]
               .filter(Boolean)
-              .join(' · ')}
+              .join(" · ")}
             . Fehlende Quellen lösen einen Alarm aus.
           </p>
         )}
       </div>
     </Modal>
-  )
+  );
 }
 
 const amount = (count: number, one: string, many: string) =>
-  count + ' ' + (count === 1 ? one : many)
+  count + " " + (count === 1 ? one : many);
 
 function NetworkPlan({
   plan,
@@ -497,15 +588,15 @@ function NetworkPlan({
   save,
   go,
 }: {
-  plan: Plan
-  sensors: Sensor[]
-  save: Commit
-  go: (v: string) => void
+  plan: Plan;
+  sensors: Sensor[];
+  save: Commit;
+  go: (v: string) => void;
 }) {
   const [selected, select] = useState(0),
     [edit, setEdit] = useState<number>(),
-    [install, show] = useState(false)
-  const [filter, search] = useState('')
+    [install, show] = useState(false);
+  const [filter, search] = useState("");
   const rows = plan.zones
     .map((zone, i) => ({
       zone,
@@ -523,16 +614,16 @@ function NetworkPlan({
         zone.proxy,
         ...assigned.map((s) => s.name),
       ]
-        .join(' ')
+        .join(" ")
         .toLowerCase()
         .includes(filter.toLowerCase()),
-    )
-  const active = rows.find((item) => item.i === selected) || rows[0]
-  const z = active?.zone
-  const HiveIcon = plan.placement === 'cloud' ? Cloud : Server
+    );
+  const active = rows.find((item) => item.i === selected) || rows[0];
+  const z = active?.zone;
+  const HiveIcon = plan.placement === "cloud" ? Cloud : Server;
   const free = sensors.filter(
     (s) => !s.revoked && !plan.zones.some((z) => z.sensors.includes(s.id)),
-  )
+  );
   return (
     <div className="cfg-network">
       <section className="box cfg-zones">
@@ -542,14 +633,14 @@ function NetworkPlan({
             <p>
               {amount(
                 new Set(plan.zones.map((z) => z.site)).size,
-                'Standort',
-                'Standorte',
-              )}{' '}
-              · {amount(plan.zones.length, 'Zone', 'Zonen')} ·{' '}
+                "Standort",
+                "Standorte",
+              )}{" "}
+              · {amount(plan.zones.length, "Zone", "Zonen")} ·{" "}
               {amount(
                 sensors.filter((s) => !s.revoked).length,
-                'Sensor',
-                'Sensoren',
+                "Sensor",
+                "Sensoren",
               )}
             </p>
           </div>
@@ -576,13 +667,13 @@ function NetworkPlan({
               className="cfg-zone"
               aria-pressed={i === active.i}
               onClick={() => {
-                select(i)
-                if (window.matchMedia('(max-width: 800px)').matches)
+                select(i);
+                if (window.matchMedia("(max-width: 800px)").matches)
                   requestAnimationFrame(() =>
                     document
-                      .querySelector('.cfg-route')
-                      ?.scrollIntoView({ block: 'nearest' }),
-                  )
+                      .querySelector(".cfg-route")
+                      ?.scrollIntoView({ block: "nearest" }),
+                  );
               }}
             >
               <span className="cfg-siteicon">
@@ -591,31 +682,31 @@ function NetworkPlan({
               <span>
                 <b>{t.name}</b>
                 <small>
-                  {t.site} · {t.networks.split(',')[0]}
-                  {t.networks.includes(',')
-                    ? ' +' + (t.networks.split(',').length - 1)
-                    : ''}
+                  {t.site} · {t.networks.split(",")[0]}
+                  {t.networks.includes(",")
+                    ? " +" + (t.networks.split(",").length - 1)
+                    : ""}
                 </small>
               </span>
               <span className="cfg-path">
                 {t.proxy ? <Route size={14} /> : <ArrowRight size={14} />}
-                {t.proxy ? 'Proxy' : 'Direkt'}
+                {t.proxy ? "Proxy" : "Direkt"}
               </span>
               <span
                 className="cfg-count"
-                title={assigned.length + ' zugewiesen'}
+                title={assigned.length + " zugewiesen"}
               >
                 <i
                   className={
-                    'dot ' +
+                    "dot " +
                     (!assigned.length
-                      ? 'idle'
+                      ? "idle"
                       : assigned.some((s) => !s.online)
-                        ? 'red'
-                        : '')
+                        ? "red"
+                        : "")
                   }
                 />
-                {assigned.filter((s) => s.online).length}/{assigned.length}{' '}
+                {assigned.filter((s) => s.online).length}/{assigned.length}{" "}
                 online
               </span>
               <ChevronRight size={16} />
@@ -624,8 +715,8 @@ function NetworkPlan({
           {!rows.length && (
             <p className="cfg-empty">
               {plan.zones.length
-                ? 'Keine Zone passt zur Suche.'
-                : 'Lege zuerst eine Zone an und ordne ihr die Sensoren eines Standorts zu.'}
+                ? "Keine Zone passt zur Suche."
+                : "Lege zuerst eine Zone an und ordne ihr die Sensoren eines Standorts zu."}
             </p>
           )}
         </div>
@@ -635,7 +726,7 @@ function NetworkPlan({
             Sensoren verwalten <ArrowRight size={13} />
           </a>
           <span>
-            {free.length ? free.length + ' ohne Zone' : 'Alle zugeordnet'}
+            {free.length ? free.length + " ohne Zone" : "Alle zugeordnet"}
           </span>
         </div>
       </section>
@@ -662,14 +753,16 @@ function NetworkPlan({
                   {z.site} · {z.name}
                 </b>
                 <small>
-                  {active.assigned.map((s) => s.name).join(', ') ||
-                    'Kein Sensor zugewiesen'}
+                  {active.assigned.map((s) => s.name).join(", ") ||
+                    "Kein Sensor zugewiesen"}
                 </small>
               </div>
             </div>
             <div className="cfg-wire">
               <ArrowDown size={14} />
-              {z.proxy ? 'CONNECT' : 'HTTPS · Port 443'}
+              {z.proxy
+                ? "CONNECT"
+                : "HTTPS · Port " + (plan.receiver_port ?? 443)}
             </div>
             {z.proxy && (
               <>
@@ -679,14 +772,14 @@ function NetworkPlan({
                   </span>
                   <div>
                     <b>
-                      {z.proxy.startsWith('https:') ? 'HTTPS' : 'HTTP'}-Proxy
+                      {z.proxy.startsWith("https:") ? "HTTPS" : "HTTP"}-Proxy
                     </b>
-                    <small>{z.proxy.split('//')[1]}</small>
+                    <small>{z.proxy.split("//")[1]}</small>
                   </div>
                 </div>
                 <div className="cfg-wire">
                   <ArrowDown size={14} />
-                  HTTPS · Port 443
+                  HTTPS · Port {plan.receiver_port ?? 443}
                 </div>
               </>
             )}
@@ -695,15 +788,17 @@ function NetworkPlan({
                 <HiveIcon size={20} />
               </span>
               <div>
-                <b>Hive · {plan.placement === 'cloud' ? 'Cloud' : 'Intern'}</b>
-                <small>{plan.receiver || 'Empfänger fehlt'}</small>
+                <b>Hive · {plan.placement === "cloud" ? "Cloud" : "Intern"}</b>
+                <small>
+                  {plan.receiver ? receiverURL(plan) : "Empfänger fehlt"}
+                </small>
               </div>
             </div>
           </div>
           <div className="cfg-stats">
             <div>
               <LockKeyhole size={15} />
-              {plan.mtls ? 'mTLS + Token' : 'TLS + Token'}
+              {plan.mtls ? "mTLS + Token" : "TLS + Token"}
             </div>
             <div>
               <Database size={15} />
@@ -720,7 +815,7 @@ function NetworkPlan({
               Installationsbefehl
             </Button>
           ) : (
-            <Button onClick={() => go('hive')}>Empfänger einrichten</Button>
+            <Button onClick={() => go("hive")}>Empfänger einrichten</Button>
           )}
           {install && <Install z={z} plan={plan} close={() => show(false)} />}
         </section>
@@ -730,7 +825,7 @@ function NetworkPlan({
             Nur Sensoren laufen in den einzelnen Zonen. Der Empfänger und die
             Datenbank bleiben gemeinsam auf dem Hive.
           </p>
-          <Button variant="secondary" onClick={() => go('hive')}>
+          <Button variant="secondary" onClick={() => go("hive")}>
             Hive & TLS <ArrowRight size={15} />
           </Button>
         </Section>
@@ -741,101 +836,101 @@ function NetworkPlan({
           index={edit}
           sensors={sensors}
           save={async (p) => {
-            await save(p)
-            select(Math.min(edit, p.zones.length - 1))
-            search('')
+            await save(p);
+            select(Math.min(edit, p.zones.length - 1));
+            search("");
           }}
           close={() => setEdit(undefined)}
         />
       )}
     </div>
-  )
+  );
 }
 const channels: Record<Channel, [string, LucideIcon, string]> = {
   teams: [
-    'Microsoft Teams',
+    "Microsoft Teams",
     MessageSquare,
-    'Adaptive Cards per Teams-Workflow',
+    "Adaptive Cards per Teams-Workflow",
   ],
-  email: ['E-Mail', Mail, 'SMTP mit TLS oder STARTTLS'],
-  push: ['Web Push', Smartphone, 'PWA mit VAPID und persönlichen Geräten'],
+  email: ["E-Mail", Mail, "SMTP mit TLS oder STARTTLS"],
+  push: ["Web Push", Smartphone, "PWA mit VAPID und persönlichen Geräten"],
   ai: [
-    'KI-Analyse',
+    "KI-Analyse",
     ScanEye,
-    'Auf Anfrage, ausschließlich aggregierte Zählwerte',
+    "Auf Anfrage, ausschließlich aggregierte Zählwerte",
   ],
-}
+};
 
 function ComposeBuilder({ close }: { close: () => void }) {
-  const [chosen, set] = useState<Channel[]>(['teams'])
-  const [config, generate] = useState(''),
-    [error, fail] = useState('')
+  const [chosen, set] = useState<Channel[]>(["teams"]);
+  const [config, generate] = useState(""),
+    [error, fail] = useState("");
   function build(data: FormData) {
-    const env: Record<string, string> = {}
-    const mounts: string[] = []
-    const value = (key: string) => String(data.get(key) || '').trim()
+    const env: Record<string, string> = {};
+    const mounts: string[] = [];
+    const value = (key: string) => String(data.get(key) || "").trim();
     function secret(key: string, file: string) {
-      env[key] = '/run/secrets/' + file
-      mounts.push('/etc/moneypot/' + file + ':/run/secrets/' + file + ':ro')
+      env[key] = "/run/secrets/" + file;
+      mounts.push("/etc/moneypot/" + file + ":/run/secrets/" + file + ":ro");
     }
-    if (chosen.includes('teams')) secret('MP_TEAMS_WEBHOOK_FILE', 'teams-url')
-    if (chosen.includes('push')) {
-      env.MP_VAPID_SUBJECT = 'mailto:' + value('contact')
-      secret('MP_VAPID_KEY_FILE', 'vapid.pem')
+    if (chosen.includes("teams")) secret("MP_TEAMS_WEBHOOK_FILE", "teams-url");
+    if (chosen.includes("push")) {
+      env.MP_VAPID_SUBJECT = "mailto:" + value("contact");
+      secret("MP_VAPID_KEY_FILE", "vapid.pem");
     }
-    if (chosen.includes('email')) {
-      env.MP_SMTP_HOST = value('host')
-      env.MP_SMTP_FROM = value('from')
-      env.MP_SMTP_TO = value('to')
-      env.MP_SMTP_MODE = value('mode')
-      env.MP_SMTP_PORT = value('port')
-      if (value('user')) {
-        env.MP_SMTP_USER = value('user')
-        secret('MP_SMTP_PASSWORD_FILE', 'smtp-password')
+    if (chosen.includes("email")) {
+      env.MP_SMTP_HOST = value("host");
+      env.MP_SMTP_FROM = value("from");
+      env.MP_SMTP_TO = value("to");
+      env.MP_SMTP_MODE = value("mode");
+      env.MP_SMTP_PORT = value("port");
+      if (value("user")) {
+        env.MP_SMTP_USER = value("user");
+        secret("MP_SMTP_PASSWORD_FILE", "smtp-password");
       }
     }
-    if (chosen.includes('ai')) {
+    if (chosen.includes("ai")) {
       if (
         !/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?\/[a-zA-Z0-9._/-]+$/.test(
-          value('url'),
+          value("url"),
         )
       )
         throw new Error(
-          'HTTPS-Endpunkt ohne Anmeldedaten oder Parameter angeben.',
-        )
-      env.MP_AI_URL = value('url')
-      env.MP_AI_MODEL = value('model')
-      if (data.has('key')) secret('MP_AI_KEY_FILE', 'model-key')
+          "HTTPS-Endpunkt ohne Anmeldedaten oder Parameter angeben.",
+        );
+      env.MP_AI_URL = value("url");
+      env.MP_AI_MODEL = value("model");
+      if (data.has("key")) secret("MP_AI_KEY_FILE", "model-key");
     }
-    if (Object.values(env).some((v) => !v || v.includes('$')))
-      throw new Error('Felder prüfen. Dollarzeichen sind nicht zulässig.')
+    if (Object.values(env).some((v) => !v || v.includes("$")))
+      throw new Error("Felder prüfen. Dollarzeichen sind nicht zulässig.");
     const lines = Object.entries(env).map(
-      ([k, v]) => '      ' + k + ': ' + JSON.stringify(v),
-    )
+      ([k, v]) => "      " + k + ": " + JSON.stringify(v),
+    );
     generate(
       [
-        'services:',
-        '  hive:',
-        '    environment:',
+        "services:",
+        "  hive:",
+        "    environment:",
         ...lines,
         ...(mounts.length
-          ? ['    volumes:', ...mounts.map((v) => '      - ' + v)]
+          ? ["    volumes:", ...mounts.map((v) => "      - " + v)]
           : []),
-      ].join('\n'),
-    )
+      ].join("\n"),
+    );
   }
   return (
     <Modal title="Dienste einrichten" close={close}>
       <form
         className="cfg-zoneform"
-        onChange={() => generate('')}
+        onChange={() => generate("")}
         onSubmit={(e) => {
-          e.preventDefault()
-          fail('')
+          e.preventDefault();
+          fail("");
           try {
-            build(new FormData(e.currentTarget))
+            build(new FormData(e.currentTarget));
           } catch (e) {
-            fail(messages(e))
+            fail(messages(e));
           }
         }}
       >
@@ -849,17 +944,17 @@ function ComposeBuilder({ close }: { close: () => void }) {
               title={channels[k][0]}
               on={chosen.includes(k)}
               change={(on) => {
-                generate('')
-                set(on ? [...chosen, k] : chosen.filter((c) => c !== k))
+                generate("");
+                set(on ? [...chosen, k] : chosen.filter((c) => c !== k));
               }}
             />
-            {chosen.includes(k) && k === 'teams' && (
+            {chosen.includes(k) && k === "teams" && (
               <p>
-                Signierte HTTPS-URL des Workflows auf dem Hive in{' '}
+                Signierte HTTPS-URL des Workflows auf dem Hive in{" "}
                 <code>/etc/moneypot/teams-url</code> ablegen.
               </p>
             )}
-            {chosen.includes(k) && k === 'email' && (
+            {chosen.includes(k) && k === "email" && (
               <>
                 <Field
                   label="SMTP-Host"
@@ -876,9 +971,9 @@ function ComposeBuilder({ close }: { close: () => void }) {
                       name="mode"
                       onChange={(e) => {
                         const port = e.currentTarget.form?.elements.namedItem(
-                          'port',
-                        ) as HTMLInputElement
-                        port.value = e.target.value === 'tls' ? '465' : '587'
+                          "port",
+                        ) as HTMLInputElement;
+                        port.value = e.target.value === "tls" ? "465" : "587";
                       }}
                     >
                       <option value="starttls">STARTTLS</option>
@@ -909,7 +1004,7 @@ function ComposeBuilder({ close }: { close: () => void }) {
                 />
               </>
             )}
-            {chosen.includes(k) && k === 'push' && (
+            {chosen.includes(k) && k === "push" && (
               <Field
                 label="Kontaktadresse"
                 name="contact"
@@ -918,7 +1013,7 @@ function ComposeBuilder({ close }: { close: () => void }) {
                 hint="VAPID-Schlüssel als /etc/moneypot/vapid.pem bereitstellen."
               />
             )}
-            {chosen.includes(k) && k === 'ai' && (
+            {chosen.includes(k) && k === "ai" && (
               <>
                 <Field
                   label="Chat-Completions-URL"
@@ -941,9 +1036,9 @@ function ComposeBuilder({ close }: { close: () => void }) {
           <>
             <Code value={config} file="compose.override.yaml" />
             <p>
-              Dateien für UID 10001 lesbar bereitstellen. Auf dem Hive mit{' '}
-              <code>docker compose config --quiet</code> prüfen und{' '}
-              <code>docker compose up -d --force-recreate --wait hive</code>{' '}
+              Dateien für UID 10001 lesbar bereitstellen. Auf dem Hive mit{" "}
+              <code>docker compose config --quiet</code> prüfen und{" "}
+              <code>docker compose up -d --force-recreate --wait hive</code>{" "}
               ausführen. Anschließend die Einstellungen neu laden.
             </p>
           </>
@@ -952,76 +1047,76 @@ function ComposeBuilder({ close }: { close: () => void }) {
         )}
       </form>
     </Modal>
-  )
+  );
 }
 
 const tabItems = [
-  ['network', 'Netzwerk', Network],
-  ['hive', 'Hive & TLS', ShieldCheck],
-  ['detection', 'Erkennung', ScanEye],
-  ['integrations', 'Integrationen', Settings2],
-] as const
+  ["network", "Netzwerk", Network],
+  ["hive", "Hive & TLS", ShieldCheck],
+  ["detection", "Erkennung", ScanEye],
+  ["integrations", "Integrationen", Settings2],
+] as const;
 function tabFromUrl() {
-  const tab = new URLSearchParams(location.hash.split('?')[1]).get('tab')
-  return tab && tabItems.some(([key]) => key === tab) ? tab : 'network'
+  const tab = new URLSearchParams(location.hash.split("?")[1]).get("tab");
+  return tab && tabItems.some(([key]) => key === tab) ? tab : "network";
 }
 export function Settings({
   data,
   applied,
 }: {
-  data: Snapshot
-  applied: (enabled: boolean) => void
+  data: Snapshot;
+  applied: (enabled: boolean) => void;
 }) {
   const [config, setConfig] = useState<Config>(),
-    [draft, setDraft] = useState<Plan>()
-  const [error, fail] = useState(''),
-    [notice, toast] = useState(''),
-    [busy, wait] = useState(false)
+    [draft, setDraft] = useState<Plan>();
+  const [error, fail] = useState(""),
+    [notice, toast] = useState(""),
+    [busy, wait] = useState(false);
   const [tab, go] = useState(tabFromUrl),
     [builder, setup] = useState(false),
-    [reload, retry] = useState(0)
-  const [confirm, ask] = useState(false)
-  const [exporting, preview] = useState(false)
-  const dirty = config && JSON.stringify(config.plan) !== JSON.stringify(draft)
+    [reload, retry] = useState(0);
+  const [confirm, ask] = useState(false);
+  const [exporting, preview] = useState(false);
+  const dirty = config && JSON.stringify(config.plan) !== JSON.stringify(draft);
   useEffect(() => {
-    let alive = true
-    api<Config>('settings')
+    let alive = true;
+    api<Config>("settings")
       .then((r) => {
         if (alive) {
-          setConfig(r)
-          setDraft(r.plan)
-          fail('')
+          setConfig(r);
+          setDraft(r.plan);
+          fail("");
         }
       })
       .catch((e) => {
-        if (alive) fail(messages(e))
-      })
+        if (alive) fail(messages(e));
+      });
     return () => {
-      alive = false
-    }
-  }, [reload])
+      alive = false;
+    };
+  }, [reload]);
   useEffect(() => {
-    if (!notice) return
-    const t = setTimeout(() => toast(''), 4500)
-    return () => clearTimeout(t)
-  }, [notice])
+    if (!notice) return;
+    const t = setTimeout(() => toast(""), 4500);
+    return () => clearTimeout(t);
+  }, [notice]);
   useEffect(() => {
-    if (!dirty) return
+    if (!dirty) return;
     const stop = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = true
-    }
-    window.addEventListener('beforeunload', stop)
-    return () => window.removeEventListener('beforeunload', stop)
-  }, [dirty])
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", stop);
+    return () => window.removeEventListener("beforeunload", stop);
+  }, [dirty]);
   useEffect(() => {
-    const sync = () => go(tabFromUrl())
-    window.addEventListener('hashchange', sync)
-    return () => window.removeEventListener('hashchange', sync)
-  }, [])
+    const sync = () => go(tabFromUrl());
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   function navigate(value: string) {
-    go(value)
-    history.replaceState(null, '', '#settings?tab=' + value)
+    go(value);
+    history.replaceState(null, "", "#settings?tab=" + value);
   }
   if (!draft || !config)
     return error ? (
@@ -1031,40 +1126,47 @@ export function Settings({
       </div>
     ) : (
       <p>Einstellungen werden geladen …</p>
-    )
-  const p = draft
+    );
+  const p = draft;
   const update = (patch: Partial<Plan>) => {
-    setDraft({ ...p, ...patch })
-    toast('')
-    fail('')
-  }
+    setDraft({ ...p, ...patch });
+    toast("");
+    fail("");
+  };
   async function persist(plan: Plan) {
-    const next = await api<Config>('settings', plan, 'PUT')
-    setConfig(next)
-    setDraft(next.plan)
-    fail('')
-    toast('Einstellungen gespeichert')
-    applied(next.configured.ai && !next.plan.paused.includes('ai'))
+    const next = await api<Config>("settings", plan, "PUT");
+    setConfig(next);
+    setDraft(next.plan);
+    fail("");
+    toast("Einstellungen gespeichert");
+    applied(next.configured.ai && !next.plan.paused.includes("ai"));
   }
   async function save() {
-    if (busy) return
-    ask(false)
+    if (busy) return;
+    ask(false);
+    if (!validReceiverPort(p.receiver_port ?? 443)) {
+      navigate("hive");
+      fail(
+        "Als HTTPS-Port 443 oder 1024 bis 65535 wählen. 2019 und 8421 sind reserviert.",
+      );
+      return;
+    }
     if (
       !Number.isInteger(p.retention) ||
       p.retention < 1 ||
       p.retention > 3650
     ) {
-      navigate('detection')
-      fail('Die Aufbewahrung muss zwischen 1 und 3.650 ganzen Tagen liegen.')
-      return
+      navigate("detection");
+      fail("Die Aufbewahrung muss zwischen 1 und 3.650 ganzen Tagen liegen.");
+      return;
     }
-    wait(true)
+    wait(true);
     try {
-      await persist(p)
+      await persist(p);
     } catch (e) {
-      fail(messages(e))
+      fail(messages(e));
     } finally {
-      wait(false)
+      wait(false);
     }
   }
   return (
@@ -1086,11 +1188,11 @@ export function Settings({
                 {notice}
               </span>
             ) : dirty ? (
-              'Ungespeichert'
+              "Ungespeichert"
             ) : data.demo ? (
-              'Lokale Demo'
+              "Lokale Demo"
             ) : (
-              'Version ' + p.revision
+              "Version " + p.revision
             )}
           </small>
         </div>
@@ -1126,27 +1228,47 @@ export function Settings({
               </p>
               <div className="cfg-options">
                 <button
-                  aria-pressed={p.placement === 'internal'}
-                  onClick={() => update({ placement: 'internal' })}
+                  aria-pressed={p.placement === "internal"}
+                  onClick={() => update({ placement: "internal" })}
                 >
                   <Building2 size={18} />
                   Eigenes Netz
                 </button>
                 <button
-                  aria-pressed={p.placement === 'cloud'}
-                  onClick={() => update({ placement: 'cloud' })}
+                  aria-pressed={p.placement === "cloud"}
+                  onClick={() => update({ placement: "cloud" })}
                 >
                   <Cloud size={18} />
                   Cloud
                 </button>
               </div>
-              <Field
-                label="Empfänger für Sensoren"
-                placeholder="ingest.example.org"
-                value={p.receiver}
-                onChange={(e) => update({ receiver: e.target.value.trim() })}
-                hint="Nur Hostname. Sensoren senden per HTTPS an /api/v1/events."
-              />
+              <div className="cfg-pair cfg-receiver">
+                <Field
+                  label="Empfänger für Sensoren"
+                  placeholder="ingest.example.org"
+                  value={p.receiver}
+                  onChange={(e) => update({ receiver: e.target.value.trim() })}
+                />
+                <Field
+                  label="HTTPS-Port"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={p.receiver_port === 0 ? "" : (p.receiver_port ?? 443)}
+                  onChange={(e) =>
+                    update({ receiver_port: Number(e.target.value) })
+                  }
+                />
+              </div>
+              <p className="cfg-note">
+                Nur den Hostnamen eingeben. Sensoren senden standardmäßig über
+                Port 443.
+                {p.receiver && validReceiverPort(p.receiver_port ?? 443) && (
+                  <code className="cfg-endpoint">
+                    {receiverURL(p)}/api/v1/events
+                  </code>
+                )}
+              </p>
               <Field
                 label="Dashboard"
                 placeholder="hive.example.org"
@@ -1169,7 +1291,7 @@ export function Settings({
                   value={p.certificates}
                   onChange={(e) =>
                     update({
-                      certificates: e.target.value as Plan['certificates'],
+                      certificates: e.target.value as Plan["certificates"],
                     })
                   }
                 >
@@ -1178,9 +1300,9 @@ export function Settings({
                 </select>
               </label>
               <p>
-                {p.certificates === 'auto'
-                  ? 'Domainprüfung und Erneuerung müssen am Standort möglich sein. Für rein interne Namen die Firmen-PKI verwenden.'
-                  : 'Für beide Hosts unter /etc/caddy/tls/ je eine Zertifikatskette als HOST.crt und den passenden Schlüssel als HOST.key ablegen.'}
+                {p.certificates === "auto"
+                  ? "Domainprüfung und Erneuerung müssen am Standort möglich sein. Für rein interne Namen die Firmen-PKI verwenden."
+                  : "Für beide Hosts unter /etc/caddy/tls/ je eine Zertifikatskette als HOST.crt und den passenden Schlüssel als HOST.key ablegen."}
               </p>
               <Toggle
                 title="Client-Zertifikat verlangen (mTLS)"
@@ -1190,7 +1312,7 @@ export function Settings({
               />
               {p.mtls && (
                 <p>
-                  Die dedizierte CA für Sensorzertifikate auf dem Hive als{' '}
+                  Die dedizierte CA für Sensorzertifikate auf dem Hive als{" "}
                   <code>/etc/caddy/tls/sensor-ca.pem</code> hinterlegen.
                   Client-Schlüssel verbleiben auf der Sensor-VM.
                 </p>
@@ -1261,7 +1383,7 @@ export function Settings({
               </dl>
               <Field
                 label="Aufbewahrung in Tagen"
-                value={p.retention || ''}
+                value={p.retention || ""}
                 type="number"
                 min={1}
                 max={3650}
@@ -1283,7 +1405,7 @@ export function Settings({
                 Pause entstehen für den Kanal keine neuen Versandaufträge.
               </p>
               {(Object.keys(channels) as Channel[]).map((k) => {
-                const [title, Icon, help] = channels[k]
+                const [title, Icon, help] = channels[k];
                 return (
                   <div className="cfg-channel" key={k}>
                     <Icon size={18} />
@@ -1301,11 +1423,11 @@ export function Settings({
                       help={
                         config.configured[k]
                           ? help
-                          : 'Nicht eingerichtet · ' + help
+                          : "Nicht eingerichtet · " + help
                       }
                     />
                   </div>
-                )
+                );
               })}
               <Button variant="secondary" onClick={() => setup(true)}>
                 <Settings2 size={15} />
@@ -1320,31 +1442,31 @@ export function Settings({
                 Zusätzlich zu den Honeypots können Sensoren vorhandene
                 JSONL-Exporte lesen. Die Auswahl erfolgt je Zone.
               </p>
-              {(['windows', 'suricata', 'domains'] as const).map((k, i) => (
+              {(["windows", "suricata", "domains"] as const).map((k, i) => (
                 <div className="cfg-source" key={k}>
                   <b>
-                    {['Windows Security / AD', 'Suricata EVE', 'Zeek DNS'][i]}
+                    {["Windows Security / AD", "Suricata EVE", "Zeek DNS"][i]}
                   </b>
                   <span>
                     {amount(
                       p.zones.filter((z) => z[k]).length,
-                      'Zone',
-                      'Zonen',
-                    )}{' '}
+                      "Zone",
+                      "Zonen",
+                    )}{" "}
                     geplant
                   </span>
                   <p>
                     {
                       [
-                        'Fehlanmeldungen und Kontosperren mit Quell-IP',
-                        'Warnungen des vorhandenen IDS',
-                        'Anfragen für ausdrücklich hinterlegte Ködernamen',
+                        "Fehlanmeldungen und Kontosperren mit Quell-IP",
+                        "Warnungen des vorhandenen IDS",
+                        "Anfragen für ausdrücklich hinterlegte Ködernamen",
                       ][i]
                     }
                   </p>
                 </div>
               ))}
-              <Button variant="secondary" onClick={() => navigate('network')}>
+              <Button variant="secondary" onClick={() => navigate("network")}>
                 Zonen konfigurieren <ArrowRight size={14} />
               </Button>
               <p>
@@ -1362,8 +1484,8 @@ export function Settings({
             variant="secondary"
             disabled={busy}
             onClick={() => {
-              setDraft(config.plan)
-              fail('')
+              setDraft(config.plan);
+              fail("");
             }}
           >
             Verwerfen
@@ -1386,7 +1508,7 @@ export function Settings({
         <Modal title="Änderungen bestätigen" close={() => ask(false)}>
           {p.retention < config.plan.retention && (
             <p>
-              Bei der nächsten Bereinigung werden Daten älter als {p.retention}{' '}
+              Bei der nächsten Bereinigung werden Daten älter als {p.retention}{" "}
               Tage gelöscht. Vorher sichern.
             </p>
           )}
@@ -1406,7 +1528,7 @@ export function Settings({
             <p>
               Für einen eigenen Caddy vor dem Hive auf demselben Host. Vor
               Einsatz Netzbereiche prüfen, Zertifikate bereitstellen und die
-              Datei mit <code>caddy validate --config Caddyfile</code>{' '}
+              Datei mit <code>caddy validate --config Caddyfile</code>{" "}
               validieren.
             </p>
             <Code value={config.caddy} file="Caddyfile" />
@@ -1415,5 +1537,5 @@ export function Settings({
       )}
       {builder && <ComposeBuilder close={() => setup(false)} />}
     </div>
-  )
+  );
 }

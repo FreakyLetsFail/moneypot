@@ -526,9 +526,16 @@ export function Administration({
                 <>
                   <p>
                     Auf dem Linux-Sensor das Installationsskript starten.
-                    Hive-Adresse, Schlüssel und optional den Proxy eingeben.
+                    Hive-Adresse, Schlüssel und optional den Proxy eingeben. Bei
+                    einem eigenen HTTPS-Port die vollständige Adresse verwenden,
+                    etwa <code>https://ingest.example.org:8443</code>.
                   </p>
-                  <code>sudo ./install-sensor.sh</code>
+                  <code>sudo ./install-sensor.sh --profile dedicated</code>
+                  <p>
+                    Ist Port 22 belegt, zuerst den Schlüssel sichern. Dann unter
+                    Einstellungen → Netzwerk den Installationsbefehl mit hohen
+                    Ports erzeugen oder die SSH-Umstellung vorbereiten.
+                  </p>
                 </>
               )}
               <Button onClick={close}>Fertig</Button>

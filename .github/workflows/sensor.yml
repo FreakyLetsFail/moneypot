@@ -19,7 +19,8 @@ jobs:
           persist-credentials: false
       - name: Validate installer and start loopback-only decoys
         run: |
-          shellcheck install-sensor.sh
+          shellcheck install-sensor.sh tests/ssh-migration.sh
+          sudo timeout 60 unshare --fork --mount --pid --mount-proc --net bash tests/ssh-migration.sh
           umask 077
           printf 'mp_%043d\n' 0 > "$RUNNER_TEMP/token"
           printf 'http://127.0.0.1:3128\n' > "$RUNNER_TEMP/proxy"
@@ -29,14 +30,18 @@ jobs:
               exit 1
             fi
           done
-          sudo ./install-sensor.sh --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token" --proxy-file "$RUNNER_TEMP/proxy" --no-start
+          sudo ./install-sensor.sh --hive https://127.0.0.1:8443 --token-file "$RUNNER_TEMP/token" --proxy-file "$RUNNER_TEMP/proxy" --no-start
           sudo grep -qx MP_PROXY_FILE=/run/secrets/proxy_url /etc/moneypot-sensor/sensor.env
           sudo docker compose --env-file /etc/moneypot-sensor/sensor.env -f sensor.compose.yaml config --format json | python3 -c '
           import json, sys
-          svc = json.load(sys.stdin)["services"]["sensor"]
+          services = json.load(sys.stdin)["services"]
+          svc = services["sensor"]
+          assert svc["environment"]["HIVE_URL"] == "https://127.0.0.1:8443"
+          for name, ports in (("cowrie", {22, 23}), ("opencanary", {80, 3306, 6379})):
+              assert {int(p["published"]) for p in services[name]["ports"]} == ports
           assert not any(v["target"].startswith("/imports/") and v["type"] == "bind" for v in svc["volumes"])
           assert not any(svc["environment"][key] for key in ("WINDOWS_LOG", "ZEEK_LOG", "SURICATA_LOG", "CLIENT_CERT_FILE", "CLIENT_KEY_FILE"))'
-          sudo ./install-sensor.sh --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token"
+          sudo ./install-sensor.sh --profile high --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token"
       - name: Verify that both images produce events during a Hive outage
         run: |
           curl -fsSL -A 'private-metadata-test' --max-time 5 --retry 20 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/ -o /dev/null
@@ -74,6 +79,8 @@ jobs:
           for event in events:
               assert set(event) == {"id", "timestamp", "source_ip", "port", "service", "honeypot", "kind"}
               assert ipaddress.ip_address(event["source_ip"]).is_private
+              expected = {"ssh": 2222, "telnet": 2223, "http": 8080, "mysql": 3306, "redis": 6379}
+              assert event["port"] == expected[event["service"]]
           root = Path("/var/lib/moneypot-sensor")
           for filename, allowed in (
               ("cowrie/cowrie.json", {"src_ip", "timestamp", "eventid", "protocol", "dst_port"}),
