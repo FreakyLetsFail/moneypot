@@ -1,0 +1,112 @@
+name: moneypot-sensor
+
+x-restrictions: &restrictions
+  restart: unless-stopped
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  mem_limit: 384m
+  pids_limit: 128
+  cpus: 1.0
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+  logging:
+    driver: local
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+x-decoy: &decoy
+  <<: *restrictions
+  logging: {driver: none}
+  dns: ["127.0.0.1"]
+  # Do not inherit Docker client proxy credentials in exposed services.
+  environment:
+    HTTP_PROXY: ""
+    HTTPS_PROXY: ""
+    ALL_PROXY: ""
+    FTP_PROXY: ""
+    NO_PROXY: ""
+    http_proxy: ""
+    https_proxy: ""
+    all_proxy: ""
+    ftp_proxy: ""
+    no_proxy: ""
+
+services:
+  sensor:
+    <<: *restrictions
+    build: ./sensor
+    user: "10001:10001"
+    group_add: ["999", "10002"]
+    networks: [uplink]
+    environment:
+      MP_LISTENER_HEALTH: "1"
+      HIVE_URL: ${MP_HIVE_URL:?Run install-sensor.sh}
+      SENSOR_TOKEN_FILE: /run/secrets/sensor_token
+      PROXY_URL_FILE: ${MP_PROXY_FILE:-}
+      CA_FILE: ${MP_CA_FILE:-}
+    volumes:
+      - /etc/moneypot-sensor/secrets:/run/secrets:ro,Z
+      - /var/lib/moneypot-sensor/queue:/var/lib/moneypot:Z
+      - /var/lib/moneypot-sensor/cowrie:/logs/cowrie:ro,z
+      - /var/lib/moneypot-sensor/opencanary:/logs/opencanary:ro,z
+
+  cowrie:
+    <<: *decoy
+    image: cowrie/cowrie:3.1.12@sha256:c1eb55a0c1786fb7e29dad77b51974c50ddc8363c6fbcc876cdcfbd79bedf284
+    user: "999:999"
+    networks: [cowrie]
+    healthcheck:
+      test: ["CMD", "/cowrie/cowrie-env/bin/python3", "-I", "-B", "/opt/check_listener.py", "/events/cowrie.json", "2222", "2223"]
+      interval: 15s
+      timeout: 4s
+      start_period: 12s
+      retries: 3
+    ports:
+      - "${MP_BIND:-127.0.0.1}:2222:2222"
+      - "${MP_BIND:-127.0.0.1}:2223:2223"
+    volumes:
+      - ./decoys/check_listener.py:/opt/check_listener.py:ro,z
+      - ./decoys/cowrie_output.py:/cowrie/cowrie-git/src/cowrie/output/moneypot.py:ro,Z
+      - ./decoys/cowrie:/cowrie/cowrie-git/etc:ro,Z
+      - cowrie-state:/cowrie/cowrie-git/var
+      - /var/lib/moneypot-sensor/cowrie:/events:z
+
+  opencanary:
+    <<: *decoy
+    image: thinkst/opencanary:sha-dedc8e3@sha256:3908c4eaebf12d71db222d105f3e11d1aea5fab9ee635de94960ddb7c73551e4
+    user: "10002:10002"
+    # Run the underlying Twisted application directly without sudo or a PID file.
+    entrypoint: ["/opencanary/.venv/bin/twistd", "-noy", "/opencanary/bin/opencanary.tac", "--pidfile="]
+    networks: [canary]
+    healthcheck:
+      test: ["CMD", "/opencanary/.venv/bin/python", "-I", "-B", "/opt/check_listener.py", "/events/opencanary.log", "8080", "3306", "6379"]
+      interval: 15s
+      timeout: 4s
+      start_period: 12s
+      retries: 3
+    ports:
+      - "${MP_BIND:-127.0.0.1}:8080:8080"
+      - "${MP_BIND:-127.0.0.1}:3306:3306"
+      - "${MP_BIND:-127.0.0.1}:6379:6379"
+    volumes:
+      - ./decoys/check_listener.py:/opt/check_listener.py:ro,z
+      - ./decoys/canary_output.py:/opencanary/.venv/lib/python3.10/site-packages/canary_output.py:ro,Z
+      - ./decoys/opencanary.conf:/etc/opencanaryd/opencanary.conf:ro,Z
+      - /var/lib/moneypot-sensor/opencanary:/events:z
+
+networks:
+  # Distinct network boundaries for exposed listeners and the HTTPS uplink.
+  cowrie:
+    driver_opts:
+      com.docker.network.bridge.name: mp-cowrie
+  canary:
+    driver_opts:
+      com.docker.network.bridge.name: mp-canary
+  uplink:
+    driver_opts:
+      com.docker.network.bridge.name: mp-uplink
+
+volumes:
+  cowrie-state:

@@ -1,0 +1,32 @@
+name: moneypot
+services:
+  hive:
+    image: moneypot/hive:local
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8421:8000"
+    environment:
+      MP_RETENTION_DAYS: ${MP_RETENTION_DAYS:-30}
+      MP_INTERNAL_CIDRS: ${MP_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+      MP_SCANNERS: ${MP_SCANNERS:-}
+      MP_AI_URL: ${MP_AI_URL:-}
+      MP_AI_MODEL: ${MP_AI_MODEL:-}
+    volumes:
+      - store:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 160
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: local
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  store:

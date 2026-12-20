@@ -1,0 +1,30 @@
+# Caddy auf demselben Host wie der Hive. Beispiel-Domains ersetzen.
+# DNS, Firewall und Zertifikatsausstellung vorab einrichten.
+ingest.example.org {
+    @ingest {
+        # Adresse des internen Sensors oder Standortproxys ersetzen.
+        remote_ip 10.44.20.15
+        method POST
+        path /api/v1/events
+    }
+    handle @ingest {
+        request_body {
+            max_size 128KiB
+        }
+        reverse_proxy 127.0.0.1:8421
+    }
+    handle {
+        respond 404
+    }
+}
+
+# Zusätzlich am Netzrand auf das Verwaltungsnetz beschränken.
+hive.example.org {
+    @admin remote_ip 10.44.0.0/16
+    handle @admin {
+        reverse_proxy 127.0.0.1:8421
+    }
+    handle {
+        respond 403
+    }
+}

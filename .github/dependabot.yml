@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      dashboard:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: ["/", "/sensor"]
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directories: ["/hive", "/sensor"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

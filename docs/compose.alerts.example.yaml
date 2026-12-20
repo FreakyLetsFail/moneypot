@@ -1,0 +1,20 @@
+# Copy to compose.override.yaml on the Hive. Remove unused channels and their mounts.
+services:
+  hive:
+    environment:
+      MP_TEAMS_WEBHOOK_FILE: /run/secrets/teams-url
+
+      MP_SMTP_HOST: smtp.example.org
+      MP_SMTP_FROM: moneypot@example.org
+      MP_SMTP_TO: security@example.org
+      MP_SMTP_MODE: starttls
+      MP_SMTP_PORT: "587"
+      MP_SMTP_USER: moneypot@example.org
+      MP_SMTP_PASSWORD_FILE: /run/secrets/smtp-password
+
+      MP_VAPID_SUBJECT: mailto:security@example.org
+      MP_VAPID_KEY_FILE: /run/secrets/vapid.pem
+    volumes:
+      - /etc/moneypot/teams-url:/run/secrets/teams-url:ro
+      - /etc/moneypot/smtp-password:/run/secrets/smtp-password:ro
+      - /etc/moneypot/vapid.pem:/run/secrets/vapid.pem:ro

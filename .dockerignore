@@ -1,0 +1,14 @@
+**
+!web/
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/package*.json
+!web/src/
+!web/src/**
+!web/public/
+!web/public/**
+!hive/
+!hive/*.py
+!hive/*.txt
+hive/demo.py

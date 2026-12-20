@@ -1,0 +1,2 @@
+# Observe connection and authentication events only. No shell sessions.
+*:x:!*

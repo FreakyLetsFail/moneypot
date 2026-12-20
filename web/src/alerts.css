@@ -1,0 +1,238 @@
+.alert-layout {
+  display: grid;
+  align-items: start;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 30vw, 370px);
+}
+.alert-layout p,
+.alert-layout summary {
+  font-size: 13px;
+}
+.alert-layout summary {
+  color: #cdd3dc;
+  cursor: pointer;
+  font-weight: 500;
+}
+.alert-layout summary:hover {
+  color: var(--accent);
+}
+.alert-layout details p {
+  margin-top: 10px;
+}
+.alert-layout .alert-history {
+  padding: 0;
+  overflow: hidden;
+}
+.alert-history .between {
+  padding: 16px 21px;
+}
+.alert-history .selector {
+  display: flex;
+  gap: 8px;
+  height: 32px;
+  font-size: 12px;
+}
+.alert-history li {
+  display: grid;
+  align-items: start;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 18px 21px;
+  border-top: 1px solid var(--line);
+}
+.alert-history ol {
+  border-bottom: 1px solid var(--line);
+}
+.alert-history strong {
+  font-weight: 560;
+}
+.alarm-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.alarm-icon.note {
+  color: #8fbdff;
+}
+.alarm-icon.warn,
+.deliveries .pending {
+  color: var(--accent);
+}
+.alarm-icon.danger,
+.deliveries .failed {
+  color: #ff948b;
+}
+.alarm-icon.ok,
+.channel-on {
+  color: #61d3a2;
+}
+.alarm-count {
+  display: inline-block;
+  margin-left: 9px;
+  font-size: 11px;
+  padding: 1px 5px;
+  border: 1px solid #ffffff0f;
+  border-radius: 4px;
+  background: #ffffff08;
+  color: #c3c9d2;
+}
+.alert-history .alarm-detail {
+  font-family: var(--mono);
+  font-size: 12px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.alert-history time,
+.deliveries,
+.alarm-meta,
+.channel-on {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.alert-history time {
+  text-align: right;
+  line-height: 1.65;
+}
+.deliveries {
+  margin-top: 10px;
+  display: flex;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.deliveries span,
+.channel-on {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.deliveries i {
+  border-radius: 100%;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+}
+.channel-on,
+.deliveries .sent i {
+  color: #61d3a2;
+}
+.alarm-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 65px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.alert-settings {
+  gap: 14px;
+}
+.alert-settings ul {
+  display: grid;
+  gap: 14px;
+  margin-top: 3px;
+}
+.alert-settings li {
+  font-size: 13px;
+}
+.alert-settings .row svg {
+  color: var(--muted);
+}
+.alert-settings details {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+@media (max-width: 1150px) {
+  .alert-history li {
+    padding: 15px;
+    gap: 10px;
+  }
+  .alert-history .between {
+    padding: 13px 15px;
+  }
+}
+@media (max-width: 790px) {
+  .alert-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .alert-history ol {
+    max-height: 53dvh;
+    overflow-y: auto;
+  }
+  .alert-history .selector {
+    flex: 0 1 auto;
+  }
+}
+@media (max-width: 490px) {
+  .alert-history li {
+    padding: 14px 12px;
+    gap: 9px;
+  }
+  .alert-history .between {
+    padding: 12px;
+  }
+  .alarm-icon {
+    width: 29px;
+    height: 29px;
+    border-radius: 8px;
+  }
+  .alert-history strong {
+    font-size: 13px;
+  }
+  .alert-history time,
+  .alert-history .alarm-detail {
+    font-size: 11px;
+  }
+  .alert-history .selector {
+    font-size: 11px;
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .alert-history h2 {
+    font-size: 16px;
+  }
+}
+
+.alert-history {
+  container-type: inline-size;
+}
+.alarm-id {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  margin-left: 9px;
+}
+.alarm-search {
+  position: relative;
+  margin-left: auto;
+  width: 185px;
+}
+.alarm-search svg {
+  color: var(--muted);
+  position: absolute;
+  top: 9px;
+  left: 10px;
+}
+.alarm-search .search {
+  width: 100%;
+  height: 32px;
+  padding-left: 31px;
+  font-size: 12px;
+}
+.alarm-search .search::placeholder {
+  color: var(--muted);
+}
+@container (max-width:530px) {
+  .alarm-search {
+    order: 1;
+    width: 100%;
+  }
+  .alarm-id {
+    font-size: 10px;
+    margin-left: 6px;
+  }
+}
