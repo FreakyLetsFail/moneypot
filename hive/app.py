@@ -8,6 +8,7 @@ import sqlite3
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from threading import Lock
 from typing import Literal
@@ -544,7 +545,13 @@ def create_app(demo=False):
                 f"""{EVENT_SELECT}
             WHERE source_ip=? AND stamp>=? AND stamp<? AND (?='' OR e.sensor=?)
             ORDER BY stamp DESC LIMIT 100""",
-                (str(ip), start.timestamp(), end.timestamp() + 0.001, sensor, sensor),
+                (
+                    str(ip),
+                    start.timestamp(),
+                    (end + timedelta(milliseconds=1)).timestamp(),
+                    sensor,
+                    sensor,
+                ),
             )
         )
 

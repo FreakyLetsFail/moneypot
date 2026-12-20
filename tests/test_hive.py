@@ -463,3 +463,33 @@ def test_alarm_storage_failure_rolls_back_receipt(admin, sensor, events):
     result = admin.get("/api/snapshot", params={"sensor": "unknown"}).json()
     assert result["total"] == result["sources"] == 0
     assert result["services"] == result["events"] == result["findings"]["items"] == []
+
+
+def test_evidence_keeps_window_edges_at_submillisecond_precision(admin, sensor):
+    from math import nextafter
+    from time import time
+    from uuid import uuid4
+
+    base = int(time()) - 90
+    stamps = [nextafter(float(base), 0.0), base + 1.002123, base + 2.003456]
+    with connection() as db:
+        for stamp in stamps:
+            db.execute(
+                "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    sensor["id"],
+                    str(uuid4()),
+                    stamp,
+                    INTERNAL_IP,
+                    2222,
+                    "ssh",
+                    "cowrie",
+                    "login",
+                    None,
+                    stamp,
+                ),
+            )
+    finding = admin.get("/api/snapshot").json()["findings"]["items"][0]
+    params = {k: finding[k] for k in ("ip", "start", "end")}
+    matches = admin.get("/api/evidence", params=params).raise_for_status().json()
+    assert len(matches) == finding["count"] == 3

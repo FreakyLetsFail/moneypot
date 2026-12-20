@@ -2,7 +2,7 @@ import os
 import sqlite3
 import time
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -85,11 +85,14 @@ def prune():
 
 
 def iso(stamp):
-    return (
-        datetime.fromtimestamp(stamp, UTC).isoformat(timespec="milliseconds")
-        if stamp
-        else None
-    )
+    if not stamp:
+        return None
+    # fromtimestamp rounds to the nearest microsecond. At a millisecond
+    # boundary that can move an event outside its own evidence window.
+    value = datetime.fromtimestamp(stamp, UTC)
+    if value.timestamp() > stamp:
+        value -= timedelta(microseconds=1)
+    return value.isoformat(timespec="milliseconds")
 
 
 def rows_as_events(rows):
