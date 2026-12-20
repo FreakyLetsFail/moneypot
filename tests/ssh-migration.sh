@@ -45,6 +45,8 @@ chmod 700 systemctl systemd-run docker
 if python3 -I sensor_ports.py check 10.77.0.5 22; then exit 1; fi
 ssh -F /dev/null -i client -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/hosts" \
     -MNf -S "$work/control" root@10.77.0.5
+ssh -F /dev/null -i client -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/hosts" \
+    -MNf -S "$work/existing" root@10.77.0.6
 for mode in rollback commit; do
   dir="$work/$mode"
   port=64295
@@ -59,6 +61,8 @@ for mode in rollback commit; do
   grep -q 'zweiten Terminal' "$mode.log"
   grep -q -- '--on-active=8min' timer.args
   if python3 -I "$dir/sensor_ports.py" confirm "$dir"; then exit 1; fi
+  if ssh -F /dev/null -S "$work/existing" root@10.77.0.6 "python3 -I $dir/sensor_ports.py confirm $dir"; then exit 1; fi
+  [[ ! -e $dir/verified ]]
   ssh -F /dev/null -i client -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/hosts" \
       -p "$port" root@10.77.0.6 "python3 -I $dir/sensor_ports.py confirm $dir" || { cat sshd.log; exit 1; }
   wait "$child" || { cat "$mode.log" sshd.log; exit 1; }

@@ -87,6 +87,17 @@ def check_listener(endpoint, *, exclusive=False):
     raise SystemExit(f"Kein OpenSSH-Listener auf {endpoint}.")
 
 
+def connected_pids(target):
+    owners = set()
+    for line in run("ss", "-Htnp", "state", "established").splitlines():
+        # With an explicit state filter ss omits the state column.
+        if line.split()[2] == target:
+            owners.update(
+                int(pid) for pid in re.findall(r'"sshd(?:-session)?",pid=(\d+),', line)
+            )
+    return owners
+
+
 def verify_session(folder):
     """Only accept confirmation under an authenticated sshd on the requested socket."""
     target = (folder / "target").read_text()
@@ -95,15 +106,11 @@ def verify_session(folder):
     while pid > 1:
         ancestors.add(pid)
         pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
-    for line in run("ss", "-Htnp", "state", "established").splitlines():
-        # With an explicit state filter ss omits the state column.
-        if line.split()[2] != target:
-            continue
-        owners = re.findall(r'"sshd(?:-session)?",pid=(\d+),', line)
-        if any(int(owner) in ancestors for owner in owners):
-            (folder / "verified").touch()
-            print("Verwaltungszugang bestätigt. Diese Sitzung offen lassen.")
-            return
+    previous = set(json.loads((folder / "existing").read_text()))
+    if ancestors & (connected_pids(target) - previous):
+        (folder / "verified").touch()
+        print("Verwaltungszugang bestätigt. Diese Sitzung offen lassen.")
+        return
     raise SystemExit(f"Bitte über eine neue SSH-Verbindung zu {target} bestätigen.")
 
 
@@ -202,6 +209,7 @@ def migrate(folder, ip, management, port):
     shutil.copyfile(__file__, helper)
     (folder / "target").write_text(target)
     (folder / "service").write_text(service)
+    (folder / "existing").write_text(json.dumps(sorted(connected_pids(target))))
     run(
         "systemd-run",
         "--on-active=8min",
@@ -220,7 +228,7 @@ def migrate(folder, ip, management, port):
         check_listener(target)
     print(
         f"Innerhalb von 4 Minuten in einem zweiten Terminal anmelden und bestätigen:\n"
-        f"  ssh -p {port} ADMIN@{management}\n"
+        f"  ssh -S none -p {port} ADMIN@{management}\n"
         f"  sudo python3 -I {helper} confirm {folder}",
         flush=True,
     )
