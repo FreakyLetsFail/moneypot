@@ -106,11 +106,7 @@ def snapshot(db, hours, selected, demo, policy=None):
     now = time.time()
     start = now - hours * 3600
     width = hours * 75
-    criteria = "stamp BETWEEN ? AND ?"
-    args = [start, now]
-    if selected:
-        criteria += " AND sensor=?"
-        args.append(selected)
+    args = {"start": start, "end": now, "sensor": selected}
     sensors = [
         dict(
             id=r["id"],
@@ -131,33 +127,37 @@ def snapshot(db, hours, selected, demo, policy=None):
         for i in range(48)
     ]
     for row in db.execute(
-        f"""SELECT min(47,CAST((stamp-?)/? AS INTEGER)) AS bucket, count(*) n,
+        """SELECT min(47,CAST((stamp-:start)/:width AS INTEGER)) AS bucket, count(*) n,
         count(distinct source_ip) sources, sum(kind in ('command','download','alert')) high
-        FROM events WHERE {criteria} GROUP BY bucket""",
-        [start, width, *args],
+        FROM events WHERE stamp BETWEEN :start AND :end
+        AND (:sensor='' OR sensor=:sensor) GROUP BY bucket""",
+        dict(args, width=width),
     ):
         series[row["bucket"]].update(
             count=row["n"], sources=row["sources"], high=row["high"]
         )
 
-    def top(col):
-        return [
-            dict(row)
-            for row in db.execute(
-                f"""SELECT {col}, count(*) AS count FROM events
-            WHERE {criteria} AND {col} IS NOT NULL GROUP BY {col} ORDER BY count DESC,{col} LIMIT 250""",
-                args,
-            )
-        ]
+    services = [
+        dict(row)
+        for row in db.execute(
+            """SELECT service, count(*) AS count FROM events
+            WHERE stamp BETWEEN :start AND :end AND (:sensor='' OR sensor=:sensor)
+            AND service IS NOT NULL GROUP BY service ORDER BY count DESC,service LIMIT 250""",
+            args,
+        )
+    ]
 
     events = rows_as_events(
         db.execute(
-            f"{EVENT_SELECT} WHERE {criteria} ORDER BY stamp DESC LIMIT 500", args
+            f"""{EVENT_SELECT} WHERE stamp BETWEEN :start AND :end
+            AND (:sensor='' OR e.sensor=:sensor) ORDER BY stamp DESC LIMIT 500""",
+            args,
         )
     )
     activity = db.execute(
-        f"""SELECT e.stamp,e.source_ip,e.service,e.kind,s.name AS sensor
-        FROM events e JOIN sensors s ON e.sensor=s.id WHERE {criteria}
+        """SELECT e.stamp,e.source_ip,e.service,e.kind,s.name AS sensor
+        FROM events e JOIN sensors s ON e.sensor=s.id
+        WHERE stamp BETWEEN :start AND :end AND (:sensor='' OR e.sensor=:sensor)
         ORDER BY e.source_ip, e.stamp""",
         args,
     )
@@ -169,11 +169,13 @@ def snapshot(db, hours, selected, demo, policy=None):
         total=sum(s["count"] for s in series),
         high=sum(s["high"] for s in series),
         sources=db.execute(
-            f"SELECT count(distinct source_ip) FROM events WHERE {criteria}", args
+            """SELECT count(distinct source_ip) FROM events
+            WHERE stamp BETWEEN :start AND :end AND (:sensor='' OR sensor=:sensor)""",
+            args,
         ).fetchone()[0],
         sensors=sensors,
         series=series,
         findings=findings,
-        services=top("service"),
+        services=services,
         events=events,
     )

@@ -444,3 +444,22 @@ def test_password_rotation_and_device_revocation(admin):
         ).status_code
         == 200
     )
+
+
+def test_alarm_storage_failure_rolls_back_receipt(admin, sensor, events):
+    # Simulate unavailable alarm storage after event insertion, before acknowledgement.
+    with connection() as db:
+        db.execute("""CREATE TRIGGER unavailable BEFORE INSERT ON alerts
+                      BEGIN SELECT RAISE(ABORT, 'storage unavailable'); END;""")
+    batch = {"events": events}
+    headers = bearer(sensor["token"])
+    assert not admin.post(INGEST, headers=headers, json=batch).is_success
+    with connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+        assert db.execute("SELECT last_seen FROM sensors").fetchone()[0] is None
+        db.execute("DROP TRIGGER unavailable")
+    admin.post(INGEST, headers=headers, json=batch).raise_for_status()
+    assert len(admin.get("/api/alerts").json()["items"]) == 1
+    result = admin.get("/api/snapshot", params={"sensor": "unknown"}).json()
+    assert result["total"] == result["sources"] == 0
+    assert result["services"] == result["events"] == result["findings"]["items"] == []
