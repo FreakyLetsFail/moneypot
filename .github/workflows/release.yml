@@ -1,0 +1,57 @@
+name: Sign pilot update
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'FreakyLetsFail/moneypot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require successful push checks for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          for workflow in dependencies.yml sensor.yml hive.yml; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+            test "$result" = success || { echo "Required check $workflow: $result"; exit 1; }
+          done
+      - name: Bundle only the build inputs, without host configuration
+        run: |
+          jq -n --argjson serial "$GITHUB_RUN_ID" --arg commit "$GITHUB_SHA" '{format:1,serial:$serial,commit:$commit}' > release.json
+          git archive --format=tar.gz --add-file=release.json -o moneypot.tar.gz HEAD -- Dockerfile .dockerignore hive sensor web decoys LICENSE
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: provenance
+        with:
+          subject-path: moneypot.tar.gz
+          create-storage-record: false
+      - name: Publish verified bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" moneypot.jsonl
+          gh attestation verify moneypot.tar.gz --bundle moneypot.jsonl -R "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+            --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "pilot-$GITHUB_RUN_ID" --latest --target "$GITHUB_SHA" \
+            --title "Moneypot pilot · $GITHUB_RUN_ID" --notes "Signed runtime update for opt-in pilot installations. Revision $GITHUB_SHA. See docs/updates.md for compatibility and recovery." \
+            moneypot.tar.gz moneypot.jsonl

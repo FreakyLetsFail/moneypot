@@ -15,6 +15,10 @@ Moneypot ist ein Pilot für eigene, freigegebene Netze. Es gab kein unabhängige
 - Hive-Daten, Queue und Logs liegen auf dem Datenträger im Klartext. Datenträger und Sicherungen verschlüsseln, Zugriff beschränken, Aufbewahrung festlegen und Speicherplatz überwachen. Die Bereinigung entfernt Ereignisse und Audit-Daten logisch anhand des Empfangszeitpunkts stündlich, standardmäßig nach 30 Tagen. SQLite, WAL, lokale Logs und Sicherungen können Kopien enthalten. Eine IP kann im Lauf der Zeit verschiedenen Geräten gehören.
 - Die KI ist optional. Nur Zählwerte für bekannte Dienste und Zeitfenster verlassen den Hive. Das Modell hat keinen Zugriff auf die Steuerung. Antworten können falsch sein. Den konfigurierten Anbieter vor Aktivierung prüfen.
 
+## Wartung
+
+Die [Update-Anleitung](docs/updates.md) beschreibt den signierten Release-Kanal und dessen Grenzen. Der lokale Timer benötigt Docker-Rechte. Nur Administratoren dürfen seine Dateien oder die lokale Konfiguration ändern. Auf den Ködercontainern erzwingt ein [seccomp-Profil](https://docs.docker.com/engine/security/seccomp/) eine eingeschränkte Liste von Systemaufrufen. Es ersetzt keine eigene VM, Host-Patches oder die standortseitige Netzwerkisolation.
+
 ## Vor der Freigabe prüfen
 
 1. Keine Köder aus dem Internet erreichbar machen. Zugriff auf den Uploadpfad auf autorisierte Sensor- und Proxy-Netze beschränken. Test ohne Schlüssel muss abgewiesen werden. Dashboard nur im Verwaltungsnetz zulassen.

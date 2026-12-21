@@ -8,6 +8,12 @@ Moneypot erkennt Kontakte mit Köderdiensten im eigenen Netz. Ein zentraler Hive
 
 ![Dashboard mit simulierten Ereignissen, internen Quellen und Sensorstatus](docs/dashboard.png)
 
+## Automatische Updates und Abhängigkeiten
+
+Nach der Erstinstallation auf der Sensor-VM `sudo ./install-updates.sh sensor` oder auf dem Hive `sudo ./install-updates.sh hive` ausführen. Der optionale Timer prüft täglich signierte Pilotfreigaben, baut neue Images und prüft nach dem Wechsel die Dienste. Vorher die [Anforderungen, Proxy-Einstellungen und Rücknahme](docs/updates.md) lesen. Für Betriebssystem und Docker bleibt das lokale Patchmanagement zuständig.
+
+[Dependency Control](https://github.com/FreakyLetsFail/moneypot/actions/workflows/dependencies.yml) prüft Pakete und Laufzeitimages. Die Softwarestücklisten stehen als SPDX-Artefakte am jeweiligen Lauf bereit.
+
 ## Lokale Demo
 
 Mit Python 3.13, Node.js 24 und npm im Projektordner ausführen.
@@ -43,7 +49,7 @@ flowchart LR
   H -->|optional, nur Zählwerte| M["KI-Modell"]
 ```
 
-Das [verteilte Modell von T-Pot](https://github.com/telekom-security/tpotce#distributed-deployment) ist die Vorlage. Die vorhandenen Honeypots laufen als eigene, auf Digests festgelegte Container. Moneypot ergänzt eigene Installationsskripte, einen kleinen Forwarder und einen zentralen Server. Es ist kein T-Pot-Plugin. Die Oberfläche verwendet React, TypeScript, Vite, Tailwind und eine angepasste shadcn/ui-Komponente. Der Hive liefert die gebaute Oberfläche direkt aus. So reicht ein Anwendungscontainer im Betrieb.
+Das [verteilte Modell von T-Pot](https://github.com/telekom-security/tpotce#distributed-deployment) ist die Vorlage. Die Köder werden aus festgelegten Basisimages und geprüften Paketversionen lokal gebaut. Moneypot ergänzt eigene Installationsskripte, einen kleinen Forwarder und einen zentralen Server. Es ist kein T-Pot-Plugin. Die Oberfläche verwendet React, TypeScript, Vite, Tailwind und eine angepasste shadcn/ui-Komponente. Der Hive liefert die gebaute Oberfläche direkt aus. So reicht ein Anwendungscontainer im Betrieb.
 
 ## Hive in der Cloud installieren
 

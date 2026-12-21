@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Moneypot update window (%i)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=45min
+Persistent=true
+Unit=moneypot-update@%i.service
+
+[Install]
+WantedBy=timers.target

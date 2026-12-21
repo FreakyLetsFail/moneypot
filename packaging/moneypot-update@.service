@@ -1,0 +1,28 @@
+[Unit]
+Description=Verified Moneypot runtime update (%i)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=75min
+TimeoutStopSec=6min
+UMask=0077
+WorkingDirectory=/var/lib/moneypot-updates/%i
+Environment=HOME=/var/lib/moneypot-updates/%i GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+EnvironmentFile=-/etc/moneypot-updates/%i.env
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/moneypot-updates/%i.py %i apply
+ExecStopPost=/usr/bin/python3 -I -B /usr/local/lib/moneypot-updates/%i.py %i recover
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/moneypot-updates/%i
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=

@@ -10,7 +10,7 @@ Für jeden Standort oder jedes beobachtete Segment eine eigene Linux-VM in einem
 | --- | ---: | ---: | --- |
 | [Cowrie](https://github.com/cowrie/cowrie/tree/484021d) SSH | 22 | 2222 | Verbindung und Anmeldeversuch |
 | Cowrie Telnet | 23 | 2223 | Verbindung und Anmeldeversuch |
-| [OpenCanary](https://github.com/thinkst/opencanary/tree/dedc8e3) HTTP | 80 | 8080 | Anfragen und Anmeldeversuche an der simulierten Weboberfläche |
+| [OpenCanary](https://pypi.org/project/opencanary/0.9.10/) HTTP | 80 | 8080 | Anfragen und Anmeldeversuche an der simulierten Weboberfläche |
 | OpenCanary MySQL | 3306 | 3306 | Verbindung und Anmeldeversuch |
 | OpenCanary Redis | 6379 | 6379 | Vom Köder gemeldete Befehlsereignisse |
 
@@ -20,7 +20,7 @@ Die Quell-IP ist die aus Sicht des Köders beobachtete Adresse. NAT, Reverse Pro
 
 ## Voraussetzungen
 
-- Linux amd64 oder arm64, Bash, Python 3, GNU Coreutils, `flock` aus util-linux, lokale [Docker Engine ab 28](https://docs.docker.com/engine/network/port-publishing/) im Rootbetrieb ohne UID-Umsetzung sowie ein aktuelles Compose-Plugin mit `--wait-timeout` und `pull --policy missing`.
+- Linux amd64 oder arm64, Bash, Python 3, GNU Coreutils, `flock` aus util-linux, lokale [Docker Engine ab 28](https://docs.docker.com/engine/network/port-publishing/) im Rootbetrieb ohne UID-Umsetzung sowie ein aktuelles Compose-Plugin mit `--wait-timeout` und aktivem seccomp.
 - Vertrauenswürdiger, vor Änderungen geschützter Checkout. Die Dateien in `decoys/` müssen für die Container lesbar sein (Dateien 0644, Verzeichnisse 0755). Die Konfiguration enthält keine Schlüssel.
 - Für Downloads und Builds bei Bedarf [Docker-Proxy](https://docs.docker.com/engine/daemon/proxy/) und BuildKit gesondert einrichten. Der beim Installer angegebene Proxy gilt für die Telemetrie.
 - Pro Installation ein eigener Hive-Schlüssel, synchronisierte Uhr und ein HTTPS-Uploadhost mit gültigem Zertifikat.
@@ -87,6 +87,8 @@ Windows, Zeek und Suricata laufen außerhalb dieses Stacks. Der Sensor liest bei
 Die externen Exportdateien können vertrauliche Felder enthalten. Bereits beim Export auf benötigte Daten begrenzen und eine eigene Aufbewahrungsfrist festlegen. Der Installer löscht die Dateien beim Deaktivieren eines Imports nicht. Bereits gepufferte Ereignisse bleiben für die Übermittlung vorgemerkt.
 
 ## Isolation am Standort
+
+Beide Köder erhalten ein eigenes [seccomp-Profil](../decoys/seccomp.json). Es erlaubt IPv4-TCP-Listener und Antworten auf bestehende Verbindungen. Der Systemaufruf `connect`, Datagramm-Sockets und alternative Sendewege wie `sendmsg` und `io_uring` fehlen in der Freigabeliste. Die Beschränkung gilt für die Köder. Der Forwarder benötigt weiterhin seinen separaten ausgehenden HTTPS-Zugang. Mit `sudo bash tests/check-isolation.sh` lassen sich die laufenden Container lokal prüfen. Das Profil kann Datenübertragung über eine bereits angenommene Verbindung nicht verhindern. Die Netztrennung bleibt erforderlich.
 
 Die folgenden Eigenschaften müssen am Standort bereits gegeben sein. Docker-Bridges allein garantieren keine Isolation. [Veröffentlichte Docker-Ports können lokale Firewall-Regeln umgehen](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
 
