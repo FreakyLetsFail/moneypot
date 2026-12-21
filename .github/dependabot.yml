@@ -15,7 +15,7 @@ updates:
       dashboard:
         update-types: [minor, patch]
   - package-ecosystem: docker
-    directories: ["/", "/sensor"]
+    directories: ["/", "/sensor", "/decoys/open-runtime", "/decoys/cowrie-runtime"]
     schedule:
       interval: daily
   - package-ecosystem: docker-compose
@@ -23,7 +23,7 @@ updates:
     schedule:
       interval: daily
   - package-ecosystem: pip
-    directories: ["/hive", "/sensor"]
+    directories: ["/hive", "/sensor", "/decoys/open-runtime"]
     schedule:
       interval: daily
     open-pull-requests-limit: 2

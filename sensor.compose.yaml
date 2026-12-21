@@ -76,11 +76,13 @@ services:
 
   cowrie:
     <<: *decoy
-    image: cowrie/cowrie:3.1.12@sha256:c1eb55a0c1786fb7e29dad77b51974c50ddc8363c6fbcc876cdcfbd79bedf284
+    build:
+      context: ./decoys
+      dockerfile: cowrie-runtime/Dockerfile
     user: "999:999"
     networks: [cowrie]
     healthcheck:
-      test: ["CMD", "/cowrie/cowrie-env/bin/python3", "-I", "-B", "/opt/check_listener.py", "/events/cowrie.json", "2222", "2223"]
+      test: ["CMD", "/cowrie/cowrie-env/bin/python3", "-I", "-B", "/cowrie/check_listener.py", "/events/cowrie.json", "2222", "2223"]
       interval: 15s
       timeout: 4s
       start_period: 12s
@@ -89,21 +91,18 @@ services:
       - "${MP_BIND:-127.0.0.1}:${MP_SSH_PORT:-2222}:2222"
       - "${MP_BIND:-127.0.0.1}:${MP_TELNET_PORT:-2223}:2223"
     volumes:
-      - ./decoys/check_listener.py:/opt/check_listener.py:ro,z
-      - ./decoys/cowrie_output.py:/cowrie/cowrie-git/src/cowrie/output/moneypot.py:ro,Z
-      - ./decoys/cowrie:/cowrie/cowrie-git/etc:ro,Z
       - cowrie-state:/cowrie/cowrie-git/var
       - /var/lib/moneypot-sensor/cowrie:/events:z
 
   opencanary:
     <<: *decoy
-    image: thinkst/opencanary:sha-dedc8e3@sha256:3908c4eaebf12d71db222d105f3e11d1aea5fab9ee635de94960ddb7c73551e4
+    build:
+      context: ./decoys
+      dockerfile: open-runtime/Dockerfile
     user: "10002:10002"
-    # Run the underlying Twisted application directly without sudo or a PID file.
-    entrypoint: ["/opencanary/.venv/bin/twistd", "-noy", "/opencanary/bin/opencanary.tac", "--pidfile="]
     networks: [canary]
     healthcheck:
-      test: ["CMD", "/opencanary/.venv/bin/python", "-I", "-B", "/opt/check_listener.py", "/events/opencanary.log", "8080", "3306", "6379"]
+      test: ["CMD", "/usr/local/bin/python", "-I", "-B", "/opt/check_listener.py", "/events/opencanary.log", "8080", "3306", "6379"]
       interval: 15s
       timeout: 4s
       start_period: 12s
@@ -113,9 +112,6 @@ services:
       - "${MP_BIND:-127.0.0.1}:3306:3306"
       - "${MP_BIND:-127.0.0.1}:6379:6379"
     volumes:
-      - ./decoys/check_listener.py:/opt/check_listener.py:ro,z
-      - ./decoys/canary_output.py:/opencanary/.venv/lib/python3.10/site-packages/canary_output.py:ro,Z
-      - ./decoys/opencanary.conf:/etc/opencanaryd/opencanary.conf:ro,Z
       - /var/lib/moneypot-sensor/opencanary:/events:z
 
 networks:

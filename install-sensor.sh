@@ -275,8 +275,7 @@ if [[ $start == yes ]]; then
   if [[ ! $move_ssh ]]; then ports+=("$ssh_port"); fi
   command -v python3 >/dev/null || die 'Python 3 für die Portprüfung erforderlich.'
   python3 -I scripts/sensor_ports.py check "$bind" "${ports[@]}"
-  "${compose[@]}" pull --policy missing cowrie opencanary
-  "${compose[@]}" build sensor
+  "${compose[@]}" build sensor cowrie opencanary
   if [[ $move_ssh ]]; then
     migration="$cfg/moneypot-ssh-${stage##*.}"
     python3 -I scripts/sensor_ports.py move "$migration" "$bind" "$management_ip" "$management_port"

@@ -108,7 +108,7 @@ jobs:
                             timestamp="2025-01-01T12:00:00Z", username="private", password="private"))
           assert set(json.loads(plugin.target.emit.call_args.args[0].msg)) == {"eventid", "timestamp", "src_ip"}
           PY
-          docker exec -i moneypot-sensor-opencanary-1 /opencanary/.venv/bin/python - <<'PY'
+          docker exec -i moneypot-sensor-opencanary-1 /usr/local/bin/python - <<'PY'
           import json, logging
           from pathlib import Path
           from canary_output import MetadataHandler

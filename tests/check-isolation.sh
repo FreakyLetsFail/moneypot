@@ -3,7 +3,7 @@
 set -euo pipefail
 for service in cowrie opencanary; do
   interpreter=/cowrie/cowrie-env/bin/python3
-  if [[ $service == opencanary ]]; then interpreter=/opencanary/.venv/bin/python; fi
+  if [[ $service == opencanary ]]; then interpreter=/usr/local/bin/python; fi
   docker exec -i "moneypot-sensor-$service-1" "$interpreter" -I -B - <<'PY'
 import os
 import socket

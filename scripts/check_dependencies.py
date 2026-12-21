@@ -13,7 +13,7 @@ def require(ok, label):
 
 
 def check(root=ROOT):
-    for service in ("hive", "sensor"):
+    for service in ("hive", "sensor", "decoys/open-runtime"):
         path = root / service / "requirements.txt"
         entries = path.read_text().replace("\\\n", " ").splitlines()
         for line in entries:
@@ -46,6 +46,8 @@ def check(root=ROOT):
     for path in (
         root / "Dockerfile",
         root / "sensor/Dockerfile",
+        root / "decoys/cowrie-runtime/Dockerfile",
+        root / "decoys/open-runtime/Dockerfile",
         root / "sensor.compose.yaml",
     ):
         for ref in re.findall(

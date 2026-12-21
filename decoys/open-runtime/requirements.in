@@ -1,0 +1,5 @@
+twisted>=26.10.0
+simplejson
+hpfeeds
+requests
+passlib

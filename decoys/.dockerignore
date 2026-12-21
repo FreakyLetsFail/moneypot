@@ -1,0 +1,11 @@
+*
+!cowrie/
+!cowrie/userdb.txt
+!cowrie/cowrie.cfg
+!open-runtime/
+!open-runtime/requirements.txt
+!open-runtime/start.py
+!check_listener.py
+!cowrie_output.py
+!canary_output.py
+!opencanary.conf
