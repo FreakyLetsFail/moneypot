@@ -604,7 +604,7 @@ def run():
     spool = Spool("/var/lib/moneypot/queue.sqlite3", canary_domains=domains)
     reported = sending = ()
     retry = 1
-    next_send = next_heartbeat = 0
+    next_send = next_heartbeat = next_liveness = 0
     in_flight = None
     seq = 0
     with ThreadPoolExecutor(max_workers=1) as worker:
@@ -631,6 +631,10 @@ def run():
                 if events or now >= next_heartbeat or unavailable != reported:
                     sending = unavailable
                     in_flight = worker.submit(hive.post, events, sending)
+            # Process liveness is independent of connectivity to the Hive.
+            if now >= next_liveness:
+                Path("/tmp/forwarder-alive").touch()
+                next_liveness = now + 5
             time.sleep(0.25)
 
 

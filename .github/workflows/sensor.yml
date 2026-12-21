@@ -42,6 +42,10 @@ jobs:
           assert not any(v["target"].startswith("/imports/") and v["type"] == "bind" for v in svc["volumes"])
           assert not any(svc["environment"][key] for key in ("WINDOWS_LOG", "ZEEK_LOG", "SURICATA_LOG", "CLIENT_CERT_FILE", "CLIENT_KEY_FILE"))'
           sudo ./install-sensor.sh --profile high --hive https://127.0.0.1 --token-file "$RUNNER_TEMP/token"
+      - name: Test seccomp and privilege boundaries in both live decoys
+        run: |
+          shellcheck tests/check-isolation.sh
+          bash tests/check-isolation.sh
       - name: Verify that both images produce events during a Hive outage
         run: |
           curl -fsSL -A 'private-metadata-test' --max-time 5 --retry 20 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/ -o /dev/null

@@ -3,23 +3,27 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       actions:
         patterns: ["*"]
   - package-ecosystem: npm
     directory: /web
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       dashboard:
         update-types: [minor, patch]
   - package-ecosystem: docker
     directories: ["/", "/sensor"]
     schedule:
-      interval: weekly
+      interval: daily
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: daily
   - package-ecosystem: pip
     directories: ["/hive", "/sensor"]
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 2

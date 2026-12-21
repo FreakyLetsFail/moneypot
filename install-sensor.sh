@@ -261,7 +261,7 @@ unset MP_MTLS MP_IMPORT_WINDOWS MP_IMPORT_ZEEK MP_IMPORT_SURICATA MP_CANARY_DOMA
 cd -- "$(dirname -- "$0")"
 # Cowrie silently falls back to its bundled login policy if userdb.txt is missing.
 # The images run as unprivileged users and need to read these non-secret files.
-for config in decoys/cowrie/userdb.txt decoys/cowrie/cowrie.cfg decoys/opencanary.conf decoys/cowrie_output.py decoys/canary_output.py decoys/check_listener.py; do
+for config in decoys/seccomp.json decoys/cowrie/userdb.txt decoys/cowrie/cowrie.cfg decoys/opencanary.conf decoys/cowrie_output.py decoys/canary_output.py decoys/check_listener.py; do
   if [[ ! -f $config || -L $config || ! -s $config ]] || ! (( 8#$(stat -c %a "$config") & 4 )); then
     die "$config fehlt oder ist nicht für die Container lesbar (0644)."
   fi

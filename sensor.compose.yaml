@@ -18,6 +18,7 @@ x-restrictions: &restrictions
 
 x-decoy: &decoy
   <<: *restrictions
+  security_opt: ["no-new-privileges:true", "seccomp=./decoys/seccomp.json"]
   logging: {driver: none}
   dns: ["127.0.0.1"]
   # Do not inherit Docker client proxy credentials in exposed services.
@@ -40,6 +41,12 @@ services:
     user: "10001:10001"
     group_add: ["999", "10002"]
     networks: [uplink]
+    healthcheck:
+      test: ["CMD", "python", "-I", "-B", "-c", "import os,time,sys; sys.exit(not 0 <= time.time()-os.stat('/tmp/forwarder-alive').st_mtime < 30)"]
+      interval: 10s
+      timeout: 4s
+      start_period: 12s
+      retries: 3
     environment:
       MP_LISTENER_HEALTH: "1"
       # Pre-profile installations retain high ports until explicitly migrated.
